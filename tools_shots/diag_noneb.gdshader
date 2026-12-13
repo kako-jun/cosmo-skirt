@@ -1,0 +1,351 @@
+shader_type sky;
+
+// Cosmo Skirt — half-star sky (Phase 1.8: dreamy near nebulae, meteors,
+// giant comet; Phase 2.0: shaped spiral galaxies at several tilts).
+// The inner half of the sky (toward `inner_direction`) is a FICTIONAL,
+// dreamy cosmos — not a Milky Way recreation. Big colourful nebula clouds
+// hang close enough to feel like destinations ("I want to go there"),
+// shooting stars cross frequently, and every so often an implausibly
+// giant comet travels a long arc and fades out. The galaxy band is still
+// there but is built from the same nebula fields, so it reads as one more
+// cloud structure instead of a single bright streak. The outer half has
+// no sky of its own: only a dim, vertically flipped, slightly wavering
+// mirror-echo of the inner sky (events included). No twinkling stars
+// (no atmosphere); the base is blue-leaning cosmic indigo, never black.
+
+uniform vec3 inner_direction = vec3(0.0, 0.0, -1.0);
+// Screenshot/debug hooks: >= 0 pins the meteor clock / comet progress.
+uniform float meteor_time_override = -1.0;
+uniform float comet_progress_override = -1.0;
+
+const vec3 BAND_N = vec3(0.2857, 0.9524, 0.1905); // normalize(0.3, 1.0, 0.2)
+
+// Giant comet path (direction space, linearised). Deterministic so the
+// screenshot harness can aim at the head: s = start dir, v = travel dir.
+const vec3 COMET_S = vec3(-0.62, 0.38, -0.68);
+const vec3 COMET_V = vec3(0.85, -0.30, 0.35);
+const float COMET_LEN = 1.7;      // Long travel across the sky.
+const float COMET_PERIOD = 47.0;  // Seconds between visits.
+const float COMET_DUR = 13.0;     // Seconds on screen per visit.
+
+// Meteor slot 0 (also deterministic; the harness aims at this one).
+const vec3 MET0_S = vec3(0.30, 0.62, -0.72);
+const vec3 MET0_V = vec3(-0.85, -0.35, 0.15);
+const float MET0_LEN = 0.55;
+const float MET0_DUR = 1.15;
+const float MET0_PERIOD = 6.5;
+
+float hash13(vec3 p3) {
+	p3 = fract(p3 * 0.1031);
+	p3 += dot(p3, p3.zyx + 31.32);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float vnoise(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float n000 = hash13(i);
+	float n100 = hash13(i + vec3(1.0, 0.0, 0.0));
+	float n010 = hash13(i + vec3(0.0, 1.0, 0.0));
+	float n110 = hash13(i + vec3(1.0, 1.0, 0.0));
+	float n001 = hash13(i + vec3(0.0, 0.0, 1.0));
+	float n101 = hash13(i + vec3(1.0, 0.0, 1.0));
+	float n011 = hash13(i + vec3(0.0, 1.0, 1.0));
+	float n111 = hash13(i + vec3(1.0, 1.0, 1.0));
+	return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+			mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+}
+
+float fbm(vec3 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * vnoise(p);
+		p = p * 2.13 + vec3(7.7);
+		a *= 0.5;
+	}
+	return v;
+}
+
+float fbm3(vec3 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 3; i++) {
+		v += a * vnoise(p);
+		p = p * 2.13 + vec3(7.7);
+		a *= 0.5;
+	}
+	return v;
+}
+
+// One shared domain-warped cloud field. Two seeds (A/B) feed every nebula
+// blob and the galaxy band, which keeps the fragment cost flat no matter
+// how many clouds are placed.
+float nebula_field(vec3 d, vec3 seed) {
+	float warp = fbm3(d * 1.35 + seed * 1.71);
+	return fbm(d * 2.45 + seed + warp * 1.35);
+}
+
+vec3 star_layer(vec3 d, float scale, float thresh, float gain, float size) {
+	vec3 p = d * scale;
+	vec3 id = floor(p);
+	float h = hash13(id);
+	vec3 center = id + 0.5 + (vec3(hash13(id + 11.0), hash13(id + 23.0), hash13(id + 37.0)) - 0.5) * 0.62;
+	float dist = length(p - center);
+	float core = smoothstep(size, 0.0, dist);
+	// Brightness variety: most stars dim, a few strong. Static — no twinkle.
+	float b = 0.25 + 1.7 * pow(hash13(id + 5.0), 3.0);
+	// Colour temperature: blue-white through neutral to warm.
+	vec3 tint = mix(vec3(0.70, 0.82, 1.0), vec3(1.0, 0.87, 0.70), pow(hash13(id + 7.0), 1.6));
+	tint = mix(tint, vec3(1.0), 0.30);
+	return tint * core * step(thresh, h) * b * gain;
+}
+
+// Sparse bright stars with a soft glow halo (the "hero" stars of v4).
+vec3 bright_stars(vec3 d) {
+	vec3 p = d * 8.0;
+	vec3 id = floor(p);
+	float h = hash13(id + 3.0);
+	if (h < 0.90) {
+		return vec3(0.0);
+	}
+	vec3 c = id + 0.5 + (vec3(hash13(id + 1.0), hash13(id + 2.0), hash13(id + 4.0)) - 0.5) * 0.4;
+	float dist = length(p - c);
+	float core = smoothstep(0.14, 0.0, dist) * 1.7;
+	float glow = pow(smoothstep(0.62, 0.0, dist), 3.0) * 0.45;
+	vec3 tint = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.92, 0.80), hash13(id + 9.0));
+	return tint * (core + glow);
+}
+
+// One close nebula cloud: a soft directional mask filled with the shared
+// cloud field, coloured deep at the edges and bright in the dense heart.
+vec3 nebula_blob(vec3 d, vec3 center, vec3 deep, vec3 bright, float power, float field, float gain) {
+	float m = pow(max(dot(d, normalize(center)), 0.0), power);
+	float dens = smoothstep(0.50, 0.92, field) * m;
+	vec3 col = mix(deep, bright, smoothstep(0.10, 0.95, field));
+	// A brighter heart where the cloud is densest, so it feels near/solid.
+	col += bright * smoothstep(0.78, 1.05, field) * m * 0.55;
+	return col * dens * gain;
+}
+
+// The close-nebula sky: several big destination clouds + the galaxy band
+// rebuilt from the same fields (soft, broken, no single bright streak).
+vec3 nebulae(vec3 d, float f1, float f2) {
+	vec3 col = vec3(0.0);
+	// Big teal/cyan cloud, upper left — the nearest-feeling destination.
+	col += nebula_blob(d, vec3(-0.45, 0.30, -0.84), vec3(0.02, 0.20, 0.28), vec3(0.25, 0.85, 0.85), 3.0, f1, 0.85);
+	// Violet/magenta cloud, right.
+	col += nebula_blob(d, vec3(0.55, 0.12, -0.82), vec3(0.16, 0.05, 0.30), vec3(0.72, 0.34, 0.95), 3.5, f2, 0.80);
+	// Rose cloud, far left and low.
+	col += nebula_blob(d, vec3(-0.78, -0.22, -0.57), vec3(0.25, 0.06, 0.18), vec3(1.0, 0.45, 0.65), 5.0, f2, 0.70);
+	// Blue/indigo cloud, below centre.
+	col += nebula_blob(d, vec3(0.08, -0.48, -0.87), vec3(0.03, 0.08, 0.30), vec3(0.30, 0.50, 1.0), 3.0, f1, 0.80);
+	// Small warm amber accent, upper right — a warm place to want to visit.
+	col += nebula_blob(d, vec3(0.38, 0.58, -0.73), vec3(0.28, 0.12, 0.02), vec3(1.0, 0.62, 0.25), 7.0, f1, 0.65);
+	// Deep blue backdrop glow straight ahead, so the middle never empties.
+	col += nebula_blob(d, vec3(0.0, 0.05, -1.0), vec3(0.02, 0.05, 0.20), vec3(0.15, 0.30, 0.70), 1.6, f2, 0.60);
+
+	// Galaxy band: same cloud fields, wider and softer than before, with
+	// only a whisper of the old warm core — a cloud river, not a streak.
+	float bd = abs(dot(d, BAND_N));
+	float band = pow(1.0 - bd, 4.0);
+	float density = smoothstep(0.42, 0.90, f1) * (0.45 + 0.55 * f2);
+	vec3 band_col = mix(vec3(0.10, 0.16, 0.44), vec3(0.38, 0.18, 0.52), smoothstep(0.3, 0.9, f2));
+	band_col = mix(band_col, vec3(0.10, 0.36, 0.48), smoothstep(0.62, 0.95, f1) * 0.5);
+	col += band_col * band * density * 0.55;
+	col += vec3(0.95, 0.82, 0.62) * pow(1.0 - bd, 26.0) * (0.30 + 0.70 * density) * 0.22;
+	col += vec3(0.16, 0.20, 0.42) * pow(1.0 - bd, 2.0) * 0.25;
+	return col;
+}
+
+// One shooting star: a bright head with a short fading trail, travelling
+// the linearised path s -> s + v*len over `dur` seconds, repeating every
+// `period` seconds (offset `off`). Pure direction math — no particles.
+vec3 meteor(vec3 d, float t, vec3 s_raw, vec3 v_raw, float len, float dur, float period, float off, float width, float bright) {
+	float lt = mod(t + off, period);
+	if (lt > dur) {
+		return vec3(0.0);
+	}
+	vec3 s = normalize(s_raw);
+	vec3 v = normalize(v_raw - s * dot(v_raw, s));
+	float prog = lt / dur;
+	float uh = prog * len;
+	float u = clamp(dot(d - s, v), 0.0, uh);
+	// Path points are normalised back onto the sphere — distances are
+	// measured against unit EYEDIR, so an unnormalised point would sit
+	// "above" the sky and the gaussian would never reach it.
+	vec3 pt = normalize(s + v * u);
+	float dist = length(d - pt);
+	float behind = uh - u;
+	float lat = exp(-dist * dist / (width * width));
+	float trail = exp(-behind * (3.0 / len));
+	float env = sin(3.14159 * prog); // Fade in/out over the flight.
+	float hd = length(d - normalize(s + v * uh));
+	float head = exp(-hd * hd / (width * width * 4.0)) * 1.6;
+	return vec3(0.82, 0.92, 1.0) * (lat * trail * 0.75 + head) * env * bright;
+}
+
+vec3 meteors(vec3 d, float t) {
+	vec3 col = vec3(0.0);
+	col += meteor(d, t, MET0_S, MET0_V, MET0_LEN, MET0_DUR, MET0_PERIOD, 0.0, 0.0045, 1.20);
+	col += meteor(d, t, vec3(-0.55, 0.45, -0.70), vec3(0.75, -0.50, 0.10), 0.50, 1.00, 8.0, 3.1, 0.0040, 1.00);
+	col += meteor(d, t, vec3(0.05, 0.15, -0.99), vec3(-0.40, -0.85, 0.05), 0.62, 1.30, 9.5, 5.7, 0.0050, 0.90);
+	col += meteor(d, t, vec3(-0.15, 0.75, -0.65), vec3(0.90, 0.15, -0.20), 0.48, 0.95, 7.3, 1.8, 0.0038, 1.10);
+	return col;
+}
+
+// The giant comet: an implausibly large glowing head dragging a long,
+// widening tail across the whole inner sky, then gone for a while.
+vec3 comet(vec3 d, float t) {
+	float p;
+	if (comet_progress_override >= 0.0) {
+		p = comet_progress_override;
+	} else {
+		float lt = mod(t, COMET_PERIOD);
+		if (lt > COMET_DUR) {
+			return vec3(0.0);
+		}
+		p = lt / COMET_DUR;
+	}
+	vec3 s = normalize(COMET_S);
+	vec3 v = normalize(COMET_V - s * dot(COMET_V, s));
+	float uh = p * COMET_LEN;
+	vec3 head_pos = normalize(s + v * uh); // On the sphere, like EYEDIR.
+	float u = clamp(dot(d - s, v), 0.0, uh);
+	vec3 pt = normalize(s + v * u);
+	float dist = length(d - pt);
+	float behind = uh - u;
+	// Tail widens and thins with distance behind the head.
+	float w = 0.012 + behind * 0.055;
+	float tail = exp(-dist * dist / (w * w)) * exp(-behind * 1.25);
+	// Head: tight bright core + broad halo.
+	float hd = length(d - head_pos);
+	float head = exp(-hd * hd / 0.0009) * 1.7 + exp(-hd * hd / 0.0081) * 0.55;
+	float env = smoothstep(0.0, 0.12, p) * (1.0 - smoothstep(0.68, 1.0, p));
+	vec3 tail_col = mix(vec3(0.35, 0.75, 1.0), vec3(0.10, 0.25, 0.65), clamp(behind / COMET_LEN, 0.0, 1.0));
+	return (tail_col * tail * 1.15 + vec3(0.90, 0.97, 1.0) * head) * env;
+}
+
+// One shaped spiral galaxy. The disc is a true 3D plane through the
+// galaxy's centre direction, and the view direction is projected through
+// that plane (gnomonic projection in disc-local coordinates), so the
+// SAME galaxy reads face-on, tilted or edge-on purely from its disc
+// normal vs. its centre direction — no sprites, no textures. Inside the
+// disc: a logarithmic two-arm spiral, a warm compact core, dust lanes
+// darkening just off the arms (plus an optional mid-plane lane for
+// inclined discs), and static star speckle concentrated in the arms.
+// A round bulge is added in plain tangent projection so the centre
+// stays round even edge-on. Cost: an angular gate rejects almost every
+// pixel before any noise is sampled; the speckle noise runs only inside
+// the disc's radius.
+vec3 galaxy(vec3 d, vec3 center, vec3 normal, float radius, float twist,
+		vec3 core_col, vec3 arm_col, float gain, float lane, float seed) {
+	vec3 c = normalize(center);
+	vec3 n = normalize(normal);
+	float dc = dot(d, c);
+	// Angular gate — also kills the gnomonic antipode ghost.
+	float gate = smoothstep(cos(3.0 * atan(radius)), cos(2.0 * atan(radius)), dc);
+	if (gate <= 0.001) {
+		return vec3(0.0);
+	}
+	// Disc frame: a/b span the disc plane.
+	vec3 a = abs(n.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), n));
+	vec3 b = cross(n, a);
+	// View direction and centre, in disc-local coordinates.
+	vec3 l = vec3(dot(d, a), dot(d, b), dot(d, n));
+	vec3 cl = vec3(dot(c, a), dot(c, b), dot(c, n));
+	float lz = l.z >= 0.0 ? max(l.z, 0.05) : min(l.z, -0.05);
+	vec2 uv = vec2(cl.z * l.x / lz - cl.x, cl.z * l.y / lz - cl.y) / radius;
+	float r = length(uv);
+	vec3 col = vec3(0.0);
+	if (r < 1.45) {
+		float theta = atan(uv.y, uv.x);
+		float sp = theta + twist * log(r + 0.045);
+		float arm = pow(0.5 + 0.5 * cos(2.0 * sp), 2.6);
+		float dust = pow(0.5 + 0.5 * cos(2.0 * sp + 1.05), 3.0);
+		float dust_fac = 1.0 - 0.50 * dust * smoothstep(0.06, 0.28, r) * (1.0 - smoothstep(0.45, 0.85, r));
+		// Mid-plane dust lane (inclined discs only; lane = 0 face-on).
+		dust_fac *= 1.0 - lane * 0.55 * exp(-uv.y * uv.y * 60.0) * smoothstep(0.10, 0.35, r) * (1.0 - smoothstep(0.55, 0.95, r));
+		float disk = exp(-r * 2.4) * (1.0 - smoothstep(0.80, 1.25, r));
+		float spiral = mix(0.26, 1.55, arm);
+		col += arm_col * disk * spiral * dust_fac;
+		// Compact warm core + inner glow, in the disc plane. Kept
+		// restrained so the core does not blow out over the arms.
+		col += core_col * (exp(-r * r * 26.0) * 0.85 + exp(-r * r * 6.0) * 0.40);
+		// Static star speckle concentrated in the arms (no twinkle).
+		float speck = vnoise(vec3(uv * 16.0, seed * 23.0));
+		col += vec3(0.90, 0.95, 1.0) * smoothstep(0.72, 0.95, speck) * arm * disk * 1.1;
+	}
+	// Round central bulge: plain tangent projection, so it stays round
+	// even when the disc itself is edge-on.
+	vec3 rel = d - c * dc;
+	float rb = length(rel) / (radius * 0.42);
+	col += core_col * exp(-rb * rb * 2.6) * 0.22;
+	return col * gate * gain;
+}
+
+// The shaped galaxies of the inner sky: one hero face-on spiral, an
+// Andromeda-like tilt, an edge-on streak, and two smaller companions —
+// all inside the inner half, so the outer half only ever sees them as
+// the dim mirrored echo.
+vec3 galaxies(vec3 d) {
+	vec3 col = vec3(0.0);
+	vec3 warm_core = vec3(1.0, 0.84, 0.60);
+	// G1 — hero grand-design spiral, near face-on (8 deg), upper centre-left.
+	col += galaxy(d, vec3(-0.181, 0.341, -0.923), vec3(-0.315, 0.338, -0.887), 0.34, 5.2,
+			warm_core, vec3(0.55, 0.68, 1.00), 1.15, 0.0, 1.0);
+	// G2 — Andromeda-like, tilted 68 deg, right.
+	col += galaxy(d, vec3(0.557, 0.223, -0.800), vec3(-0.482, 0.602, -0.636), 0.30, 4.2,
+			warm_core, vec3(0.66, 0.70, 0.98), 1.00, 0.5, 2.0);
+	// G3 — edge-on (84 deg) streak with a strong mid-plane lane, lower left.
+	col += galaxy(d, vec3(-0.610, -0.305, -0.732), vec3(-0.674, -0.432, 0.599), 0.27, 3.4,
+			warm_core, vec3(0.58, 0.66, 0.95), 0.95, 1.0, 3.0);
+	// G4 — small face-on spiral (15 deg), high right.
+	col += galaxy(d, vec3(0.282, 0.745, -0.604), vec3(0.116, 0.882, -0.457), 0.15, 6.0,
+			warm_core, vec3(0.60, 0.72, 1.00), 0.80, 0.0, 4.0);
+	// G5 — small tilted spiral (50 deg), lower centre.
+	col += galaxy(d, vec3(-0.284, -0.527, -0.801), vec3(0.062, 0.225, -0.972), 0.17, 4.8,
+			warm_core, vec3(0.62, 0.68, 0.96), 0.85, 0.35, 5.0);
+	return col;
+}
+
+vec3 starfield(vec3 d, float t) {
+	float bd = abs(dot(d, BAND_N));
+	float band_boost = 0.7 + 1.5 * pow(1.0 - bd, 4.0); // Denser near the band.
+	float f1 = nebula_field(d, vec3(0.0));
+	float f2 = nebula_field(d, vec3(5.3, 1.2, 8.4));
+	vec3 col = vec3(0.0);
+	col += star_layer(d, 20.0, 0.88, 1.15, 0.30) * band_boost;
+	col += star_layer(d, 46.0, 0.93, 0.85, 0.24) * band_boost;
+	col += star_layer(d, 95.0, 0.90, 0.55, 0.18) * (0.5 + 1.6 * pow(1.0 - bd, 6.0)); // Milky micro-stars.
+	col += bright_stars(d);
+	col += galaxies(d);
+	col += meteors(d, t);
+	col += comet(d, t);
+	return col;
+}
+
+void sky() {
+	vec3 d = EYEDIR;
+	float innerness = dot(d, normalize(inner_direction));
+	float t = meteor_time_override >= 0.0 ? meteor_time_override : TIME;
+
+	// Inner space: blue-leaning cosmic indigo base, never pure black,
+	// with a soft large-scale nebula wash away from the clouds.
+	float wash = nebula_field(d, vec3(9.1, 4.4, 2.2));
+	vec3 base_inner = mix(vec3(0.014, 0.024, 0.070), vec3(0.040, 0.066, 0.155), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
+	base_inner += mix(vec3(0.05, 0.06, 0.16), vec3(0.14, 0.06, 0.22), wash) * smoothstep(0.45, 0.9, wash) * 0.5;
+	vec3 inner_col = base_inner + starfield(d, t);
+
+	// Outer: near-black, plus the mirror-echo of the inner sky
+	// (vertically flipped, dimmed, slowly wavering — events echo too).
+	vec3 md = d;
+	md.y = -md.y;
+	md.x += sin(TIME * 0.15 + d.y * 14.0) * 0.012;
+	md.z += cos(TIME * 0.11 + d.x * 12.0) * 0.012;
+	vec3 outer_col = vec3(0.001, 0.0015, 0.005) + (base_inner * 0.4 + starfield(normalize(md), t)) * 0.15;
+
+	float edge = smoothstep(-0.02, 0.02, innerness);
+	COLOR = mix(outer_col, inner_col, edge);
+}

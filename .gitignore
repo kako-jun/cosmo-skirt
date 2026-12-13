@@ -1,0 +1,14 @@
+# Godot
+.godot/
+*.tmp
+
+# Export builds
+build/
+
+# Vendored dev tools (install separately; see README "Agent bridge")
+addons/godot_mcp/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
