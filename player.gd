@@ -39,9 +39,14 @@ const FACET_REBASE_ANGLE := 0.45
 const FACET_REBASE_RATE := 1.8
 const FACET_SETTLE_ANGLE := 0.06
 
-# Dash: a short thruster burst (soles), short cooldown, free.
+# Dash: a short thruster burst (soles), short cooldown, free. In
+# drift it is an impulse; on the ground the walk lerp would eat an
+# impulse in ~0.1 s, so there the burst is sustained at DASH_SPEED
+# for DASH_TIME instead — comparable travel in both modes.
 const DASH_IMPULSE := 7.5
 const DASH_COOLDOWN := 0.8
+const DASH_SPEED := 8.5
+const DASH_TIME := 0.35
 # Uchumushi-field shift: instant move to the aim point, max range,
 # short cooldown, paid in potato gas from the home rock's store
 # (Issue #1: the soles' propulsion runs on potato gas).
@@ -74,6 +79,9 @@ var _pitch := 0.0
 
 var _shift_pending := false
 var _dash_flash := 0.0  # Extra thruster glow right after a dash.
+var _dash_dir := Vector3.ZERO  # Sustained ground-dash direction.
+var _dash_time := 0.0          # Ground-dash seconds remaining.
+var _capsule_shape: CapsuleShape3D  # Kept for shift target validation.
 var _streaks: Array = []  # Live shift streaks: {mi, mat, life}.
 
 # Touch state: index -> {pos, half}. The first left-half touch is the
@@ -185,6 +193,7 @@ func _ready() -> void:
 	cap.radius = 0.35
 	cap.height = 1.2
 	shape.shape = cap
+	_capsule_shape = cap
 	add_child(shape)
 
 	_body = Node3D.new()
@@ -1162,15 +1171,30 @@ func _input(event: InputEvent) -> void:
 				_touch_move_origin = t.position
 				_touch_move = Vector2.ZERO
 			if _half_touch_count(half) == 2:
+				# A fresh two-finger gesture arms a new swipe (and the
+				# move stick freezes while it is being made).
 				_swipe_start_y[half] = _half_centroid_y(half)
+				_swipe_fired[half] = false
+				if half == "left":
+					_touch_move = Vector2.ZERO
 		else:
+			# The gesture's half is the one recorded at PRESS time —
+			# the release position may have drifted across the midline.
+			var rec: Dictionary = _touches.get(t.index, {})
+			var rhalf := String(rec.get("half", half))
 			_touches.erase(t.index)
 			if t.index == _touch_move_id:
 				_touch_move_id = -1
 				_touch_move = Vector2.ZERO
-			if _half_touch_count(half) < 2:
-				_swipe_start_y[half] = -1.0
-				_swipe_fired[half] = false
+			elif _touch_move_id >= 0 and _touches.has(_touch_move_id):
+				# The stick finger survives a lifted second finger:
+				# re-origin it where it is now, so the stick doesn't
+				# jump against its stale press point.
+				_touch_move_origin = (_touches[_touch_move_id] as Dictionary)["pos"]
+				_touch_move = Vector2.ZERO
+			if _half_touch_count(rhalf) < 2:
+				_swipe_start_y[rhalf] = -1.0
+				_swipe_fired[rhalf] = false
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		if not _touches.has(d.index):
@@ -1283,7 +1307,7 @@ func _build_facet_basis(fwd_ref: Vector3) -> void:
 ## given world forward, expressed in the facet frame.
 func _derive_yaw_pitch(fwd_world: Vector3) -> void:
 	var l := (_facet_basis.inverse() * fwd_world.normalized()).normalized()
-	_pitch = asin(clampf(l.y, -1.0, 1.0))
+	_pitch = clampf(asin(clampf(l.y, -1.0, 1.0)), -1.45, 1.45)
 	_yaw = atan2(-l.x, -l.z)
 
 
@@ -1307,7 +1331,11 @@ func _update_facet(delta: float) -> void:
 	if not _facet_rebasing and ang <= FACET_REBASE_ANGLE:
 		return
 	_facet_rebasing = true
-	var fwd := -_view_basis.z
+	# The view direction to preserve is the CURRENT one — rebuilt
+	# from _yaw/_pitch against the old facet basis, so look input
+	# accumulated since the last basis rebuild is not thrown away
+	# (it lives only in _yaw/_pitch until the next rebuild).
+	var fwd := -(_facet_basis * Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _pitch)).z
 	_facet_up = _rotate_toward(_facet_up, gravity_up, FACET_REBASE_RATE * delta)
 	_build_facet_basis(fwd)
 	_derive_yaw_pitch(fwd)
@@ -1324,7 +1352,11 @@ func perform_dash() -> bool:
 	var dir := _dash_direction()
 	if dir.length() < 0.01:
 		return false
-	velocity += dir * DASH_IMPULSE
+	if in_gravity:
+		_dash_dir = dir
+		_dash_time = DASH_TIME
+	else:
+		velocity += dir * DASH_IMPULSE
 	dash_cooldown_left = DASH_COOLDOWN
 	_dash_flash = 1.0
 	return true
@@ -1362,6 +1394,10 @@ func perform_shift() -> bool:
 
 func _execute_shift() -> void:
 	_shift_pending = false
+	# Recheck the fare at execution time: a same-frame gas burn (G)
+	# must not drive the store negative — abort free of charge.
+	if asteroid == null or float(asteroid.get("gas")) < SHIFT_GAS_COST:
+		return
 	var from := _cam.global_position
 	var dir := -_cam.global_transform.basis.z.normalized()
 	var query := PhysicsRayQueryParameters3D.create(from, from + dir * SHIFT_RANGE)
@@ -1370,6 +1406,28 @@ func _execute_shift() -> void:
 	var target := from + dir * SHIFT_RANGE
 	if not hit.is_empty():
 		target = (hit["position"] as Vector3) - dir * 0.9  # Stop short of the surface.
+	# Validate the destination: the capsule must fit there. A
+	# near-tangential stop-short (or a camera that dipped inside the
+	# shell and aimed from within) can leave the target intersecting
+	# the rock — back off along the ray until the capsule is free,
+	# and abort (no charge, no cooldown) if nowhere fits.
+	var space := get_world_3d().direct_space_state
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = _capsule_shape
+	sq.exclude = [get_rid()]
+	sq.margin = 0.04
+	var found := false
+	for step in 13:
+		var cand := target - dir * (0.3 * float(step))
+		if step > 0 and cand.distance_to(global_position) < 0.5:
+			break
+		sq.transform = Transform3D(global_transform.basis, cand)
+		if space.intersect_shape(sq, 4).is_empty():
+			target = cand
+			found = true
+			break
+	if not found:
+		return
 	var start := global_position
 	asteroid.set("gas", float(asteroid.get("gas")) - SHIFT_GAS_COST)
 	global_position = target
@@ -1401,7 +1459,11 @@ func _spawn_streak(a: Vector3, b: Vector3) -> void:
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	mi.global_transform = Transform3D(Basis.looking_at((b - a) / len, _smooth_up), (a + b) * 0.5)
+	var sdir := (b - a) / len
+	var up_ref := _smooth_up
+	if absf(sdir.dot(up_ref)) > 0.99:
+		up_ref = Vector3.RIGHT if absf(sdir.x) < 0.9 else Vector3.BACK
+	mi.global_transform = Transform3D(Basis.looking_at(sdir, up_ref), (a + b) * 0.5)
 	mi.scale = Vector3(1.0, 1.0, len)
 	_streaks.append({"mi": mi, "mat": mat, "life": 0.30})
 
@@ -1441,10 +1503,14 @@ func _input_dir() -> Vector3:
 		v.x += lx
 	if absf(ly) > 0.2:
 		v.z += ly
-	if Input.is_joy_button_pressed(0, JOY_BUTTON_A):
-		v.y += 1.0
-	if Input.is_joy_button_pressed(0, JOY_BUTTON_B):
-		v.y -= 1.0
+	if not in_gravity:
+		# Rise/sink are drift-only; on the ground A is the jump (see
+		# _step_gravity) and its view-Y would otherwise leak a small
+		# horizontal nudge into the walk vector.
+		if Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+			v.y += 1.0
+		if Input.is_joy_button_pressed(0, JOY_BUTTON_B):
+			v.y -= 1.0
 	v.x += _touch_move.x
 	v.z += _touch_move.y
 	if v.length() > 1.0:
@@ -1455,6 +1521,7 @@ func _input_dir() -> Vector3:
 func _physics_process(delta: float) -> void:
 	dash_cooldown_left = maxf(dash_cooldown_left - delta, 0.0)
 	shift_cooldown_left = maxf(shift_cooldown_left - delta, 0.0)
+	_dash_time = maxf(_dash_time - delta, 0.0)
 	_dash_flash = maxf(_dash_flash - delta * 3.0, 0.0)
 	if _shift_pending:
 		_execute_shift()
@@ -1534,7 +1601,16 @@ func _step_gravity(wish: Vector3, delta: float) -> void:
 	var wish_tan := wish - gravity_up * wish.dot(gravity_up)
 	if wish_tan.length() > 1.0:
 		wish_tan = wish_tan.normalized()
-	v_tan = v_tan.lerp(wish_tan * SPEED_WALK, 1.0 - exp(-10.0 * delta))
+	if _dash_time > 0.0:
+		# Sustained ground dash: hold the tangent velocity at dash
+		# speed along the (re-projected) dash direction.
+		var dv := _dash_dir - gravity_up * _dash_dir.dot(gravity_up)
+		if dv.length() > 0.01:
+			v_tan = v_tan.lerp(dv.normalized() * DASH_SPEED, 1.0 - exp(-18.0 * delta))
+		else:
+			v_tan = v_tan.lerp(wish_tan * SPEED_WALK, 1.0 - exp(-10.0 * delta))
+	else:
+		v_tan = v_tan.lerp(wish_tan * SPEED_WALK, 1.0 - exp(-10.0 * delta))
 
 	if is_on_floor():
 		if Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A):

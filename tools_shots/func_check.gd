@@ -209,6 +209,52 @@ func _check_controls() -> void:
 	_player.velocity = Vector3.ZERO
 	await _wait_phys(0.3)
 
+	# Ground dash: with forward held, a dashed 0.4 s must clearly
+	# out-travel plain walking (~1.5 m) — the burst is sustained on
+	# the ground so the walk lerp cannot eat it.
+	_player.call("set_input_override", Vector3(0, 0, -1), true)
+	var gd_start := _player.global_position
+	var gd_ok: bool = _player.call("perform_dash")
+	await _wait_phys(0.4)
+	var gd_dist := _player.global_position.distance_to(gd_start)
+	print("FUNC ground dash: ok=", gd_ok, " dist_in_0.4s=", snappedf(gd_dist, 0.01),
+		" (plain walk ~1.5)")
+	_player.call("set_input_override", Vector3.ZERO, false)
+	_player.velocity = Vector3.ZERO
+	await _wait_phys(0.3)
+
+	# Facet rebase, proven: walk ~9 m (~75 deg of surface normal)
+	# from a fresh spot far from the window. The facet MUST move
+	# with the normal this time (it is not a no-op), and after the
+	# walk stops it must settle inside the settle angle.
+	_player.velocity = Vector3.ZERO
+	var ldir := Vector3(-0.85, 0.35, -0.39).normalized()
+	var lsh := float(_asteroid.call("surface_height", ldir))
+	_player.global_position = _asteroid.global_position + ldir * (lsh + 1.2)
+	await _wait_phys(1.5)
+	var lup: Vector3 = _player.get("gravity_up")
+	var lfwd_want := Vector3(-1.0, -0.3, -0.5)
+	var lfwd := (lfwd_want - lup * lfwd_want.dot(lup)).normalized()
+	var lfb: Basis = _player.get("_facet_basis")
+	var ll := (lfb.inverse() * lfwd).normalized()
+	_player.set("_pitch", asin(clampf(ll.y, -1.0, 1.0)))
+	_player.set("_yaw", atan2(-ll.x, -ll.z))
+	await _wait_phys(1.0)  # Any landing rebase finishes.
+	var facet_start: Vector3 = _player.get("_facet_up")
+	_player.call("set_input_override", Vector3(0, 0, -1), true)
+	await _wait_phys(2.2)
+	_player.call("set_input_override", Vector3.ZERO, false)
+	_player.velocity = Vector3.ZERO
+	var facet_end: Vector3 = _player.get("_facet_up")
+	await _wait_phys(1.2)  # Rebase settles while standing.
+	var settle_ang := (_player.get("_facet_up") as Vector3).angle_to(_player.get("gravity_up"))
+	var lgap := _player.global_position.distance_to(_asteroid.global_position) \
+		- float(_asteroid.call("surface_height",
+			(_player.global_position - _asteroid.global_position).normalized()))
+	print("FUNC facet rebase: facet_moved=", snappedf(facet_start.angle_to(facet_end), 0.01),
+		" rad, settle_angle_after_stop=", snappedf(settle_ang, 0.001),
+		" surface_gap=", snappedf(lgap, 0.01))
+
 	# Dash in open drift: burst displacement + cooldown gate.
 	_player.global_position = Vector3(30, 6, 0)
 	_player.velocity = Vector3.ZERO
@@ -237,6 +283,44 @@ func _check_controls() -> void:
 		" count=", _player.get("shift_count"),
 		" second_blocked=", not _player.call("perform_shift"))
 	_player.velocity = Vector3.ZERO
+
+	# Surface-aimed shift: drift 16 m out, look straight at the rock,
+	# shift — the player must stop SHORT of the surface (never inside
+	# the rock), having actually arrived in the gravity field.
+	await _wait_phys(1.2)  # Shift cooldown (1 s) clears.
+	var adir := Vector3(0.3, 0.8, 0.2).normalized()
+	_player.global_position = adir * 16.0
+	_player.velocity = Vector3.ZERO
+	var aback := adir
+	var aright := Vector3.UP.cross(aback)
+	if aright.length() < 0.001:
+		aright = Vector3(0, 0, -1)
+	aright = aright.normalized()
+	var aup := aback.cross(aright).normalized()
+	_player.set("_view_basis", Basis(aright, aup, aback))
+	await _wait_phys(0.6)  # TPS camera settles behind the player.
+	_asteroid.set("gas", 30.0)
+	var count_before: int = _player.get("shift_count")
+	var aim_ok: bool = _player.call("perform_shift")
+	await _wait_phys(0.2)
+	var acd := _player.global_position.distance_to(_asteroid.global_position)
+	var asurf := float(_asteroid.call("surface_height",
+		(_player.global_position - _asteroid.global_position).normalized()))
+	print("FUNC shift aimed: ok=", aim_ok,
+		" count_delta=", int(_player.get("shift_count")) - count_before,
+		" center_dist=", snappedf(acd, 0.01),
+		" clearance_over_surface=", snappedf(acd - asurf, 0.01), " (must be > 0.2)")
+	_player.velocity = Vector3.ZERO
+
+	# Gas-starved shift: refused at booking, nothing moves or counts.
+	await _wait_phys(1.2)  # Cooldown clears.
+	_asteroid.set("gas", 2.0)
+	var starved_pos := _player.global_position
+	var starved_ok: bool = _player.call("perform_shift")
+	await _wait_phys(0.2)
+	print("FUNC shift starved: booked=", starved_ok,
+		" count_delta=", int(_player.get("shift_count")) - count_before - 1,
+		" moved=", snappedf(_player.global_position.distance_to(starved_pos), 0.01))
 
 	# Touch: left-half drag is the move stick; a two-finger downward
 	# swipe on the right half fires the right hand's tool (stub).

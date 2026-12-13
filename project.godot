@@ -14,6 +14,13 @@ config/name="Cosmo Skirt"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
+[input_devices]
+
+; The game has its own complete touch path (player.gd _input); the
+; engine's touch->mouse emulation would double-route every touch
+; drag into the mouse-look handler (review M1).
+pointing/emulate_mouse_from_touch=false
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/godot_mcp/plugin.cfg")
