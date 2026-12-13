@@ -159,6 +159,35 @@ func _run() -> void:
 		mask_verts = (mask_mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 	print("FUNC mask: present=", mask_mi != null, " verts=", mask_verts)
 
+	# --- Chin framing (Phase 2.5): the mask hole's bottom edge must
+	# be pulled in to ~39.5 deg of polar angle (vs 44.3 at the top),
+	# and each variant's face patch / lid must carry its pitch.
+	if mask_mi != null and mask_mi.mesh != null:
+		var mv := (mask_mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		var axis := Vector3(0.0, sin(deg_to_rad(13.0)), -cos(deg_to_rad(13.0)))
+		var u := Vector3.RIGHT
+		var w := axis.cross(u).normalized()
+		var edge_bottom := 999.0
+		var edge_top := 0.0
+		for vi in 41:  # Ring 0 = the hole edge, 41 verts (segs 40 + wrap).
+			var d := mv[vi].normalized()
+			var polar := rad_to_deg(acos(clampf(d.dot(axis), -1.0, 1.0)))
+			var down := d.dot(w) / maxf(sin(deg_to_rad(polar)), 0.001)
+			if down > 0.9:
+				edge_bottom = minf(edge_bottom, polar)
+			if down < -0.9:
+				edge_top = maxf(edge_top, polar)
+		print("FUNC mask lip: edge_bottom_deg=", snappedf(edge_bottom, 0.01),
+			" edge_top_deg=", snappedf(edge_top, 0.01))
+	var patch_mi: MeshInstance3D = _player.get("_face_patch")
+	var lid_mi: MeshInstance3D = _player.get("_lid")
+	for fi in 3:
+		_player.call("set_face_variant", fi)
+		print("FUNC face pitch ", fi, ": patch_rot_x_deg=",
+			snappedf(rad_to_deg(patch_mi.rotation.x), 0.01),
+			" lid_rot_x_deg=", snappedf(rad_to_deg(lid_mi.rotation.x), 0.01))
+	_player.call("set_face_variant", 0)
+
 	# --- Controls remake (Issue #1): transparent ground, dash, shift, touch. ---
 	await _check_controls()
 
