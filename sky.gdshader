@@ -136,6 +136,9 @@ vec3 wander(float t, float s1, float s2, float ph) {
 // whites/yellows dominate and the red and blue ends stay minorities,
 // like a real star field — but reds are genuinely there (the old
 // blue-white<->warm ramp, washed 30% toward white, read as all-white).
+// The pure endpoint colours occur only at exactly u = 0 / u = 1, so
+// in practice stars grade toward deep red / deep blue rather than
+// sitting on them.
 vec3 star_tint(float u) {
 	vec3 c = mix(vec3(1.0, 0.34, 0.13), vec3(1.0, 0.60, 0.30), smoothstep(0.0, 0.14, u));
 	c = mix(c, vec3(1.0, 0.83, 0.55), smoothstep(0.14, 0.34, u));

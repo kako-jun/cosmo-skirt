@@ -2,8 +2,9 @@ extends Node
 ## Screenshot harness for the Phase 2.3 sky-colour pass.
 ## Instances the real main scene, hides the HUD, switches to FPS (body
 ## hidden, pure sky framing), hides the uchumushi cloud, and:
-##  - shot35: pins the sky clock to t=60 s (giant nebula essentially
-##    absent) and aims at the red H-alpha cloud's centre
+##  - shot35: pins the sky clock to t=60 s (giant nebula envelope at
+##    e ~= 0.07 there — a narrow, ~7%-strength wisp, visually absent)
+##    and aims at the red H-alpha cloud's centre
 ##    (-0.78, -0.22, -0.57) — the frame should show the red nebula
 ##    plus a star field with visible colour-temperature variety.
 ##  - shot36: pins the clock to t=280 s — the giant passing nebula at
