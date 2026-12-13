@@ -464,9 +464,13 @@ func _check_hud() -> void:
 		" finite=", is_finite(az) and is_finite(el),
 		" rock_tracked=", (view.get("rock_pos") as Vector3).distance_to(_asteroid.global_position) < 0.3)
 	# The label column (variable height) must stay clear of the drawn
-	# meter bars, and the cheat-sheet must fit inside the viewport.
+	# meter bars — asserted with a real 2-line status message (the
+	# asteroid's own seed_moss reply), not just the 1-line default.
+	hud.call("set_status", "コケはもう送り込み済みだ。空気が増えるのを待とう。")
+	for i in 3:
+		await get_tree().process_frame
 	var root_box = hud.get("_root_box")
-	var meters_top := 146.0
+	var meters_top: float = (view.call("layout_rects", Vector2(1280, 720))["meters"] as Rect2).position.y
 	print("FUNC hud status block: bottom=", snappedf(root_box.position.y + root_box.size.y, 0.01),
 		" meters_top=", meters_top,
 		" clear=", root_box.position.y + root_box.size.y <= meters_top)

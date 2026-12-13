@@ -60,7 +60,10 @@ func set_view(fwd: Vector3) -> void:
 	view_forward = fwd
 	if not _primed:
 		_primed = true
-		_azimuth = azimuth_of(fwd)
+		# Azimuth is undefined for a straight up/down forward (and
+		# atan2(0, -0) would snap it to 180); leave the default there.
+		if Vector2(fwd.x, fwd.z).length() > 0.05:
+			_azimuth = azimuth_of(fwd)
 		_elevation = elevation_of(fwd)
 		return
 	if Vector2(fwd.x, fwd.z).length() > 0.05:
@@ -81,7 +84,7 @@ func layout_rects(vp: Vector2) -> Dictionary:
 	var vtape_h := clampf(vp.y * 0.38, 150.0, 280.0)
 	var vtape := Rect2(vp.x - 46.0, (vp.y - vtape_h) * 0.5, 36.0, vtape_h)
 	var minimap := Rect2(16.0, vp.y - 16.0 - MAP_SIZE, MAP_SIZE, MAP_SIZE)
-	var meters := Rect2(16.0, 146.0, 200.0, 64.0)
+	var meters := Rect2(16.0, 168.0, 200.0, 64.0)
 	return {"htape": htape, "vtape": vtape, "minimap": minimap, "meters": meters}
 
 

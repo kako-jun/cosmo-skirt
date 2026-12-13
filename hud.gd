@@ -60,6 +60,7 @@ func _ready() -> void:
 	_help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_help_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_help_label)
+	_layout_help()  # Fit it now, not at the first 10 Hz tick.
 
 	set_stats(0.0, 0.0)
 
