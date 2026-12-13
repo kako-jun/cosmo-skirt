@@ -546,15 +546,22 @@ func _build_face() -> void:
 
 ## Curved patch matching the head sphere (radius 0.2135 around
 ## FACE_CENTER), spanning the front of the face. UVs map the drawn
-## face texture: u across the azimuth (-50..50 deg), v up the
-## elevation (-36..40 deg).
+## face texture: u across the azimuth (-60..60 deg), v up the
+## elevation (-34..64 deg). Issue #2: the span was widened and
+## shifted up (from -50..50 / -36..40) and the face textures
+## re-cropped per variant, so the illustrated face — bangs to
+## chin — fills the visor's dark round window instead of floating
+## small in its middle: the chin now lands just clear of the
+## helmet's base band and the bangs just under the shell rim. The
+## patch corners reach past the rim and are clipped by the shell,
+## which is intended: only hair lives out there.
 func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 	var az_steps := 14
 	var el_steps := 10
-	var az0 := deg_to_rad(-50.0)
-	var az1 := deg_to_rad(50.0)
-	var el0 := deg_to_rad(-36.0)
-	var el1 := deg_to_rad(40.0)
+	var az0 := deg_to_rad(-60.0)
+	var az1 := deg_to_rad(60.0)
+	var el0 := deg_to_rad(-34.0)
+	var el1 := deg_to_rad(64.0)
 	var r := radius
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -595,8 +602,11 @@ func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 ## 3D head underneath, toggleable side locks (girl) / horns (monster),
 ## and a blink-lid texture whose arcs sit on that variant's eye band.
 ## Eye centres below are fractions of the illustration canvas,
-## measured on the generated art (normal, general spacing in all
-## three: centres roughly 1/3 of the canvas apart).
+## measured on the generated art and re-mapped into the Issue #2
+## re-cropped canvas (girl/monster textures were cropped to a square
+## window around the face; boy keeps his full canvas — in all three
+## the bangs->chin span now sits at ~80-89% of the canvas height.
+## lid_scale = 1/crop-side keeps the blink wash sized to the eyes).
 const FACE_FILES := ["res://faces/face_boy.png", "res://faces/face_girl.png", "res://faces/face_monster.png"]
 
 
@@ -606,16 +616,19 @@ func _build_face_variants() -> void:
 			"skin": Color(1.0, 0.87, 0.74), "hair": Color(0.16, 0.11, 0.08),
 			"locks": false, "horns": false,
 			"eye_l": Vector2(0.352, 0.650), "eye_r": Vector2(0.660, 0.650),
+			"lid_scale": 1.0,
 		},
 		{  # 1: girl — chestnut hair, lashes, open smile, side locks.
 			"skin": Color(1.0, 0.88, 0.76), "hair": Color(0.48, 0.27, 0.14),
 			"locks": true, "horns": false,
-			"eye_l": Vector2(0.360, 0.562), "eye_r": Vector2(0.672, 0.562),
+			"eye_l": Vector2(0.333, 0.624), "eye_r": Vector2(0.680, 0.624),
+			"lid_scale": 1.111,
 		},
 		{  # 2: monster — mint skin, teal hair, purple eyes, horns.
 			"skin": Color(0.66, 0.95, 0.80), "hair": Color(0.24, 0.62, 0.57),
 			"locks": false, "horns": true,
-			"eye_l": Vector2(0.340, 0.650), "eye_r": Vector2(0.672, 0.650),
+			"eye_l": Vector2(0.309, 0.722), "eye_r": Vector2(0.691, 0.722),
+			"lid_scale": 1.151,
 		},
 	]
 	for i in _face_variants.size():
@@ -670,11 +683,12 @@ func _fill_ellipse(img: Image, cx: int, cy: int, rx: int, ry: int, c: Color) -> 
 				_px(img, x, y, c)
 
 
-func _closed_eye(img: Image, cx: int, cy: int, col: Color) -> void:
+func _closed_eye(img: Image, cx: int, cy: int, col: Color, half_w := 13.0) -> void:
 	# A relaxed downward-bulging line.
-	for x in range(cx - 13, cx + 14):
-		var t := float(x - cx) / 13.0
-		var y := cy + int(5.0 * (1.0 - t * t))
+	var hw := int(round(half_w))
+	for x in range(cx - hw, cx + hw + 1):
+		var t := float(x - cx) / half_w
+		var y := cy + int(5.0 * half_w / 13.0 * (1.0 - t * t))
 		for k in 3:
 			_px(img, x, y + k, col)
 
@@ -689,14 +703,18 @@ func _draw_lid(v: Dictionary) -> ImageTexture:
 	var wash := Color(skin.r, skin.g, skin.b, 0.96)
 	var el: Vector2 = v["eye_l"]
 	var er: Vector2 = v["eye_r"]
+	# Issue #2: the re-crop zoomed the face inside the canvas, so the
+	# wash ellipses and closed-eye arcs scale with the same factor or
+	# they would shrink relative to the (now larger) eyes.
+	var ls: float = v.get("lid_scale", 1.0)
 	var mid_y := int((el.y + er.y) * 0.5 * 256.0)
 	# One wide wash covering both eyes and their highlights.
-	_fill_ellipse(img, 128, mid_y, 100, 34, wash)
+	_fill_ellipse(img, 128, mid_y, int(100 * ls), int(34 * ls), wash)
 	# A second, tighter wash per eye for full coverage of the iris.
-	_fill_ellipse(img, int(el.x * 256.0), int(el.y * 256.0), 34, 30, wash)
-	_fill_ellipse(img, int(er.x * 256.0), int(er.y * 256.0), 34, 30, wash)
-	_closed_eye(img, int(el.x * 256.0), int(el.y * 256.0), Color(0.10, 0.06, 0.05))
-	_closed_eye(img, int(er.x * 256.0), int(er.y * 256.0), Color(0.10, 0.06, 0.05))
+	_fill_ellipse(img, int(el.x * 256.0), int(el.y * 256.0), int(34 * ls), int(30 * ls), wash)
+	_fill_ellipse(img, int(er.x * 256.0), int(er.y * 256.0), int(34 * ls), int(30 * ls), wash)
+	_closed_eye(img, int(el.x * 256.0), int(el.y * 256.0), Color(0.10, 0.06, 0.05), 13.0 * ls)
+	_closed_eye(img, int(er.x * 256.0), int(er.y * 256.0), Color(0.10, 0.06, 0.05), 13.0 * ls)
 	img.flip_y()
 	return ImageTexture.create_from_image(img)
 
