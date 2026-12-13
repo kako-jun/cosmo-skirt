@@ -44,6 +44,24 @@ jobs:
           mkdir -p build/web
           Godot_v${GODOT_VERSION}_linux.x86_64 --headless --export-release "Web" build/web/index.html
 
+      # index.wasm (~30.5MiB) exceeds the Cloudflare Pages 25MiB per-file
+      # limit, so gzip it in place (~9.1MiB) and declare the encoding via
+      # _headers; the browser decompresses it transparently.
+      - name: Compress wasm under the Pages 25MiB file limit
+        run: |
+          gzip -9 -f build/web/index.wasm
+          mv build/web/index.wasm.gz build/web/index.wasm
+          printf '/index.wasm\n  Content-Type: application/wasm\n  Content-Encoding: gzip\n' \
+            > build/web/_headers
+          # Fail loudly if anything still exceeds the Pages per-file limit.
+          oversized=$(find build/web -type f -size +25M -print)
+          if [ -n "$oversized" ]; then
+            echo "Files over the Cloudflare Pages 25MiB limit:"
+            echo "$oversized"
+            exit 1
+          fi
+          ls -lh build/web
+
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:
