@@ -2,6 +2,12 @@ shader_type sky;
 
 // Cosmo Skirt — half-star sky (Phase 1.8: dreamy near nebulae, meteors,
 // giant comet; Phase 2.0: shaped spiral galaxies at several tilts;
+// Phase 2.3: COLOUR VARIETY (user request) — stars get real colour
+// temperatures (blue-white / white / yellow / orange / red, reds a
+// proper minority rather than absent) and each nebula takes a colour
+// from real nebula palettes (H-alpha red, OIII teal-green, magenta,
+// blue, amber) instead of everything reading white-ish over the
+// indigo base. The base stays cosmic indigo; colour is per-object.
 // Phase 2.2: the nebulae MOVE — cloud fields drift on minute-scale
 // periods, blob centres wander, and every ~10 minutes one giant nebula
 // swells up to fill half the sky, dominates, then leaves. Phase 2.2
@@ -124,6 +130,24 @@ vec3 wander(float t, float s1, float s2, float ph) {
 	return vec3(sin(t * s1 + ph), sin(t * s2 + ph * 1.7), 0.0) * 0.05;
 }
 
+// Real stellar colour temperatures (Phase 2.3): u is a per-star hash
+// walked through the spectral stops — deep red, orange, warm yellow,
+// neutral white, blue-white, deep blue. The stops are weighted so
+// whites/yellows dominate and the red and blue ends stay minorities,
+// like a real star field — but reds are genuinely there (the old
+// blue-white<->warm ramp, washed 30% toward white, read as all-white).
+// The pure endpoint colours occur only at exactly u = 0 / u = 1, so
+// in practice stars grade toward deep red / deep blue rather than
+// sitting on them.
+vec3 star_tint(float u) {
+	vec3 c = mix(vec3(1.0, 0.34, 0.13), vec3(1.0, 0.60, 0.30), smoothstep(0.0, 0.14, u));
+	c = mix(c, vec3(1.0, 0.83, 0.55), smoothstep(0.14, 0.34, u));
+	c = mix(c, vec3(1.0, 0.97, 0.92), smoothstep(0.34, 0.58, u));
+	c = mix(c, vec3(0.80, 0.88, 1.0), smoothstep(0.80, 0.92, u));
+	c = mix(c, vec3(0.62, 0.75, 1.0), smoothstep(0.92, 1.0, u));
+	return c;
+}
+
 vec3 star_layer(vec3 d, float scale, float thresh, float gain, float size) {
 	vec3 p = d * scale;
 	vec3 id = floor(p);
@@ -133,9 +157,8 @@ vec3 star_layer(vec3 d, float scale, float thresh, float gain, float size) {
 	float core = smoothstep(size, 0.0, dist);
 	// Brightness variety: most stars dim, a few strong. Static — no twinkle.
 	float b = 0.25 + 1.7 * pow(hash13(id + 5.0), 3.0);
-	// Colour temperature: blue-white through neutral to warm.
-	vec3 tint = mix(vec3(0.70, 0.82, 1.0), vec3(1.0, 0.87, 0.70), pow(hash13(id + 7.0), 1.6));
-	tint = mix(tint, vec3(1.0), 0.30);
+	// Colour temperature from the spectral ramp (Phase 2.3).
+	vec3 tint = star_tint(hash13(id + 7.0));
 	return tint * core * step(thresh, h) * b * gain;
 }
 
@@ -151,7 +174,9 @@ vec3 bright_stars(vec3 d) {
 	float dist = length(p - c);
 	float core = smoothstep(0.14, 0.0, dist) * 1.7;
 	float glow = pow(smoothstep(0.62, 0.0, dist), 3.0) * 0.45;
-	vec3 tint = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.92, 0.80), hash13(id + 9.0));
+	// Hero stars draw from the same spectral ramp (Phase 2.3), so a
+	// few of the bright ones are properly orange or red.
+	vec3 tint = star_tint(hash13(id + 9.0));
 	return tint * (core + glow);
 }
 
@@ -171,16 +196,23 @@ vec3 nebula_blob(vec3 d, vec3 center, vec3 deep, vec3 bright, float power, float
 // Phase 2.2: each blob's centre wanders slowly (see wander()).
 vec3 nebulae(vec3 d, float f1, float f2, float t) {
 	vec3 col = vec3(0.0);
-	// Big teal/cyan cloud, upper left — the nearest-feeling destination.
+	// Big teal-green cloud, upper left — the nearest-feeling
+	// destination. OIII teal-green, the classic emission-nebula hue.
 	col += nebula_blob(d, vec3(-0.45, 0.30, -0.84) + wander(t, 0.0113, 0.0071, 0.0), vec3(0.02, 0.20, 0.28), vec3(0.25, 0.85, 0.85), 3.0, f1, 0.85);
-	// Violet/magenta cloud, right.
-	col += nebula_blob(d, vec3(0.55, 0.12, -0.82) + wander(t, 0.0091, 0.0127, 2.1), vec3(0.16, 0.05, 0.30), vec3(0.72, 0.34, 0.95), 3.5, f2, 0.80);
-	// Rose cloud, far left and low.
-	col += nebula_blob(d, vec3(-0.78, -0.22, -0.57) + wander(t, 0.0079, 0.0103, 4.2), vec3(0.25, 0.06, 0.18), vec3(1.0, 0.45, 0.65), 5.0, f2, 0.70);
+	// Magenta cloud, right.
+	col += nebula_blob(d, vec3(0.55, 0.12, -0.82) + wander(t, 0.0091, 0.0127, 2.1), vec3(0.16, 0.05, 0.30), vec3(0.78, 0.36, 0.98), 3.5, f2, 0.80);
+	// Red cloud, far left and low — H-alpha red (Phase 2.3; this was
+	// a pale rose before the colour-variation pass).
+	col += nebula_blob(d, vec3(-0.78, -0.22, -0.57) + wander(t, 0.0079, 0.0103, 4.2), vec3(0.34, 0.05, 0.05), vec3(1.0, 0.36, 0.22), 5.0, f2, 0.85);
 	// Blue/indigo cloud, below centre.
 	col += nebula_blob(d, vec3(0.08, -0.48, -0.87) + wander(t, 0.0127, 0.0083, 1.3), vec3(0.03, 0.08, 0.30), vec3(0.30, 0.50, 1.0), 3.0, f1, 0.80);
 	// Small warm amber accent, upper right — a warm place to want to visit.
 	col += nebula_blob(d, vec3(0.38, 0.58, -0.73) + wander(t, 0.0103, 0.0119, 5.0), vec3(0.28, 0.12, 0.02), vec3(1.0, 0.62, 0.25), 7.0, f1, 0.65);
+	// Small pink-magenta cloud, upper centre (Phase 2.3) — keeps a
+	// rose-family presence now that the far-left cloud went true red.
+	// One extra blob on the already-computed field: a pow + mixes,
+	// no new noise, so the fragment cost order is unchanged.
+	col += nebula_blob(d, vec3(0.05, 0.62, -0.79) + wander(t, 0.0089, 0.0131, 3.3), vec3(0.20, 0.04, 0.20), vec3(0.95, 0.50, 0.85), 6.0, f2, 0.60);
 	// Deep blue backdrop glow straight ahead, so the middle never empties.
 	col += nebula_blob(d, vec3(0.0, 0.05, -1.0), vec3(0.02, 0.05, 0.20), vec3(0.15, 0.30, 0.70), 1.6, f2, 0.60);
 
@@ -216,9 +248,12 @@ vec3 giant_nebula(vec3 d, float f2, float t) {
 	float power = mix(7.0, 1.12, e);
 	float m = pow(max(dot(d, c), 0.0), power);
 	float dens = smoothstep(0.42, 0.90, f2) * m;
-	vec3 col = mix(vec3(0.09, 0.05, 0.24), vec3(0.42, 0.52, 1.0), smoothstep(0.10, 0.95, f2));
-	// A rose heart where the cloud is densest.
-	col += vec3(0.95, 0.45, 0.65) * smoothstep(0.75, 1.0, f2) * m * 0.35;
+	// Phase 2.3: the giant takes its own hue — an emerald OIII green
+	// (it was violet-blue with a rose heart, same family as the
+	// resident clouds), so its arrival re-colours half the sky.
+	vec3 col = mix(vec3(0.02, 0.20, 0.13), vec3(0.30, 0.90, 0.62), smoothstep(0.10, 0.95, f2));
+	// A warm amber heart where the cloud is densest.
+	col += vec3(0.95, 0.70, 0.35) * smoothstep(0.75, 1.0, f2) * m * 0.35;
 	return col * dens * (0.95 * e);
 }
 
