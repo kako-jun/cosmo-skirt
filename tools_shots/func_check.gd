@@ -140,16 +140,19 @@ func _run() -> void:
 	var ribbons: Array = _player.get("_ribbon_meshes")
 	print("FUNC front: panels=", panels.size(), " ribbons=", ribbons.size())
 	if ribbons.size() == 2:
-		var rm := ribbons[0] as ArrayMesh
-		var rb := (rm.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		var rib_before: Array = []
+		for rm0 in ribbons:
+			rib_before.append((rm0 as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 		await _wait_phys(0.35)
-		var ra := (rm.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
-		var rmove := 0.0
-		if rb.size() == ra.size():
-			for vi in rb.size():
-				rmove = maxf(rmove, rb[vi].distance_to(ra[vi]))
-		print("FUNC front ribbon: verts=", ra.size(),
-			" max_vertex_move_in_0.35s=", snappedf(rmove, 0.001))
+		for si in 2:
+			var ra := ((ribbons[si] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			var rb: PackedVector3Array = rib_before[si]
+			var rmove := 0.0
+			if rb.size() == ra.size():
+				for vi in rb.size():
+					rmove = maxf(rmove, rb[vi].distance_to(ra[vi]))
+			print("FUNC front ribbon ", si, ": verts=", ra.size(),
+				" max_vertex_move_in_0.35s=", snappedf(rmove, 0.001))
 	var mask_mi: MeshInstance3D = _player.get("_mask_mi")
 	var mask_verts := 0
 	if mask_mi != null and mask_mi.mesh != null:

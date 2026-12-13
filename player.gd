@@ -413,6 +413,15 @@ func _chest_surf(phi_deg: float, y: float, r_off: float) -> Array:
 	return [pos2, Vector3(sp, 0.0, -cp)]
 
 
+## A rig-space point's offset from the torso capsule surface, in the
+## same metric _chest_surf builds on (sphere around the top-cap
+## centre above y = 0.03, cylinder radius below it).
+func _surf_off(p: Vector3) -> float:
+	if p.y > 0.03:
+		return (p - Vector3(0, 0.03, 0)).length() - 0.30
+	return Vector2(p.x, p.z).length() - 0.30
+
+
 ## The kimono overlap seam on the chest: the azimuth (degrees) of the
 ## over panel's free edge at height y. Near the throat it sits almost
 ## at the centre; it runs diagonally down toward the wearer's right
@@ -475,11 +484,13 @@ func _build_front_panels() -> void:
 	var under := MeshInstance3D.new()
 	under.mesh = _front_panel_mesh(0.005, 10, 10, 0.315, -0.06, false)
 	under.material_override = ai_dark
+	under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rig.add_child(under)
 	_front_panel_meshes.append(under.mesh)
 	var over := MeshInstance3D.new()
 	over.mesh = _front_panel_mesh(0.016, 10, 12, 0.315, -0.06, true)
 	over.material_override = ai
+	over.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rig.add_child(over)
 	_front_panel_meshes.append(over.mesh)
 
@@ -536,7 +547,19 @@ func _resample_path(ctrl: Array, segments: int) -> Array:
 ## One collar strip: resample its control path, precompute its width
 ## profile (full at the collar, tapering at the free/tucked tip), and
 ## register its (initially empty) ArrayMesh for the per-frame rebuild.
-func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float) -> void:
+## floor_a/floor_b bound the strip's surface offset from below (the
+## panel it rides on + clearance, at the root / at the tip), ceil_b
+## bounds it from above at the tip (the panel it must stay tucked
+## under), tip_t0 is where the tip bounds start blending in, and
+## ceil_head is how much headroom the ceiling still grants before
+## the blend (it closes cubically, so the dive into the tuck bites
+## over the last rows instead of only at the final one). The
+## per-frame update clamps into these bounds, so the wave and the
+## lag can ripple the cloth but never sink it through the chest or
+## pop a tucked tip back out.
+func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float,
+		floor_a: float, floor_b: float, ceil_b: float, tip_t0: float,
+		ceil_head: float) -> void:
 	var pts := _resample_path(ctrl, RIB_SEGMENTS)
 	var widths := PackedFloat32Array()
 	for j in pts.size():
@@ -552,7 +575,9 @@ func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float) -> void
 	mi.custom_aabb = AABB(Vector3(-1.5, -1.5, -1.5), Vector3(3, 3, 3))
 	_rig.add_child(mi)
 	_ribbon_meshes.append(mesh)
-	_ribbon_paths.append({"pts": pts, "widths": widths, "phase": phase})
+	_ribbon_paths.append({"pts": pts, "widths": widths, "phase": phase,
+		"floor_a": floor_a, "floor_b": floor_b, "ceil_b": ceil_b,
+		"tip_t0": tip_t0, "ceil_head": ceil_head})
 
 
 ## The cream collar band as cloth: two segmented strips in the
@@ -589,22 +614,33 @@ func _build_front_ribbons() -> void:
 		main_ctrl.append(Vector3(_seam_phi(y) - 6.5, y, 0.0195))
 	main_ctrl.append(Vector3(_seam_phi(-0.03) - 6.0, -0.03, 0.0185))
 	main_ctrl.append(Vector3(_seam_phi(-0.055) - 5.0, -0.055, 0.0155))
-	_make_ribbon(main_ctrl, 0.0, rib_mat, 0.062)
+	# Main strip rides the over panel (offset 0.016): floor is the
+	# panel + 0.0025 clearance, easing down at the tip, where a
+	# ceiling just under the panel keeps the tuck tucked.
+	_make_ribbon(main_ctrl, 0.0, rib_mat, 0.062, 0.0185, 0.0138, 0.0155, 0.82, 0.030)
 	var sub_ctrl: Array = [
 		Vector3(21.0, 0.312, 0.0105),
 		Vector3(14.0, 0.282, 0.0105),
 		Vector3(7.0, 0.258, 0.0115),
 		Vector3(3.2, 0.244, 0.0135),
 	]
-	_make_ribbon(sub_ctrl, 1.9, rib_mat, 0.056)
+	# Sub strip rides the under panel (offset 0.005); its tip ends
+	# under the over panel, so it gets the same tip ceiling, with
+	# less headroom (it is a short, mostly flat band).
+	_make_ribbon(sub_ctrl, 1.9, rib_mat, 0.056, 0.0075, 0.0075, 0.0155, 0.70, 0.012)
 
 
 ## Rebuild both collar strips for this frame. Base points lie on the
 ## chest shell; a travelling sine lifts them off the surface (more
 ## toward the free ends), zero-G lets the ends float up, and a
 ## smoothed velocity lag drags the cloth behind the body's motion.
-## All smoothing is exponential — frame-rate independent, like the
-## hagoromo.
+## Two constraints keep the cloth honest (review, PR #22): the total
+## surface offset (base + lift) is clamped into the strip's
+## [floor, ceiling] bounds, so a wave trough rests ON the panel
+## instead of sinking through it and a tucked tip stays tucked; and
+## the lag is projected onto the shell's tangent plane, so it slides
+## the band along the chest instead of pushing it in. All smoothing
+## is exponential — frame-rate independent, like the hagoromo.
 func _update_front_ribbons(delta: float) -> void:
 	if _ribbon_meshes.size() < 2:
 		return
@@ -625,15 +661,26 @@ func _update_front_ribbons(delta: float) -> void:
 		for j in count:
 			var t := float(j) / float(count - 1)
 			var cp: Vector3 = pts[j]
-			var s := _chest_surf(cp.x, cp.y, cp.z)
-			var pos: Vector3 = s[0]
-			var nrm: Vector3 = s[1]
 			var lift := sin(_anim_t * 2.4 - t * 5.5 + phase) * (0.0030 + 0.0080 * t)
 			lift += sin(_anim_t * 3.7 - t * 9.0 + phase * 1.7) * 0.0022 * t
 			lift *= energy
 			lift += _float_amt * 0.011 * t * t * t
-			pos += nrm * lift
-			pos += _ribbon_lag * (t * t)
+			var tip_mix := smoothstep(float(data["tip_t0"]), 1.0, t)
+			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix)
+			var ceil_off := float(data["ceil_b"]) \
+				+ pow(1.0 - tip_mix, 3.0) * float(data["ceil_head"])
+			var eff_off := clampf(cp.z + lift, floor_off, ceil_off)
+			var s := _chest_surf(cp.x, cp.y, eff_off)
+			var pos: Vector3 = s[0]
+			var nrm: Vector3 = s[1]
+			var lag_tan := _ribbon_lag - nrm * _ribbon_lag.dot(nrm)
+			pos += lag_tan * (t * t)
+			# Tangent-plane geometry: sliding along the plane slightly
+			# inflates the radial offset. Pull the point back onto the
+			# clamped shell if the lag pushed it past the ceiling.
+			var off_now := _surf_off(pos)
+			if off_now > ceil_off:
+				pos -= nrm * (off_now - ceil_off)
 			centres[j] = pos
 		var verts := PackedVector3Array()
 		var normals := PackedVector3Array()
@@ -861,6 +908,7 @@ func _build_mask() -> void:
 	_mask_mi.mesh = _make_mask_mesh()
 	_mask_mi.material_override = mask_mat
 	_mask_mi.position = FACE_CENTER
+	_mask_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rig.add_child(_mask_mi)
 
 
