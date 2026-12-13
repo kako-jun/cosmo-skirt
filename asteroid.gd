@@ -9,9 +9,12 @@ extends Node3D
 ## - Phase 1.5 visual pass: a noise-displaced ArrayMesh shell is layered
 ##   over the CSG body (base radius 6.02, outward-only hills + crater rims,
 ##   with a real hole at the window) so the rock is no longer a plain
-##   sphere. The shell gets its own trimesh collision, so the player stands
-##   on the bumps, not inside them. All textures are procedural
+##   sphere. All textures are procedural
 ##   (FastNoiseLite -> albedo + derived normal maps); no external assets.
+## - Issue #1: the shell's collision is a smoothed version of the shell
+##   (see _collision_radius), with its face winding reversed versus
+##   the visual mesh — the straight trimesh's inward contact normals
+##   had silently broken all surface walking since Phase 1.5.
 ## - Phase 1.6 quality pass ("light but rich"): polygon counts stay LOW
 ##   (shell grid reduced to 96x72; pebbles/debris are one tiny instanced
 ##   mesh). The richness comes from textures — the height fields now carry
@@ -115,6 +118,29 @@ func _displacement(dir: Vector3) -> float:
 ## moss / potato patches so they sit on the displaced shell).
 func surface_height(dir: Vector3) -> float:
 	return BASE_R + _displacement(dir.normalized())
+
+
+## Collision radius of the shell along `dir`: the visual displacement
+## averaged over the neighbouring grid directions (about one shell
+## cell). The visual shell's bumps and grooves are the same size as
+## the player's capsule, so the walkable ground is a smoothed shell —
+## the "transparent ground" the avatar actually stands on — while
+## the visual shell keeps its full relief. The +0.03 inflation keeps
+## the capsule riding on the bumps' shoulders instead of dipping
+## between them.
+func _collision_radius(dir: Vector3) -> float:
+	var t := dir.cross(Vector3.UP)
+	if t.length() < 0.01:
+		t = dir.cross(Vector3.RIGHT)
+	t = t.normalized()
+	var b := dir.cross(t).normalized()
+	var e := 0.065  # ~one shell grid cell, in radians.
+	var sum := _displacement(dir)
+	sum += _displacement((dir + t * e).normalized())
+	sum += _displacement((dir - t * e).normalized())
+	sum += _displacement((dir + b * e).normalized())
+	sum += _displacement((dir - b * e).normalized())
+	return BASE_R + sum / 5.0 + 0.03
 
 
 func _shell_normal(dir: Vector3) -> Vector3:
@@ -372,9 +398,40 @@ func _build_shell(mat: Material) -> void:
 	mi.mesh = mesh
 	mi.material_override = mat
 	add_child(mi)
-	# Stand on the bumps, not inside them: the shell carries its own
-	# trimesh collision alongside the CSG body's collision.
-	mi.create_trimesh_collision()
+	# The walkable ground is a SMOOTHED shell (see _collision_radius):
+	# same grid, same window hole, gentler relief, so the capsule
+	# traverses the terrain instead of wedging into its grooves.
+	var cverts := PackedVector3Array()
+	cverts.resize(verts.size())
+	for vi in verts.size():
+		cverts[vi] = verts[vi].normalized() * _collision_radius(verts[vi].normalized())
+	var faces := PackedVector3Array()
+	for ii in range(0, indices.size(), 3):
+		var fa := cverts[indices[ii]]
+		var fb := cverts[indices[ii + 1]]
+		var fc := cverts[indices[ii + 2]]
+		# Skip degenerate triangles (the pole rows collapse to a point).
+		if (fb - fa).cross(fc - fa).length() < 0.000001:
+			continue
+		# Winding is REVERSED versus the visual mesh: the visual
+		# indices wind inward as far as the physics server is
+		# concerned, so a trimesh built straight from them (the old
+		# create_trimesh_collision) had inward contact normals — the
+		# solver pushed the capsule INTO the rock, where it sank and
+		# froze; surface walking never actually worked (Issue #1).
+		# Emitted reversed, the normals point outward and the capsule
+		# rests and walks on the shell properly.
+		faces.append(fa)
+		faces.append(fc)
+		faces.append(fb)
+	var concave := ConcavePolygonShape3D.new()
+	concave.set_faces(faces)
+	var cshape := CollisionShape3D.new()
+	cshape.shape = concave
+	var sbody := StaticBody3D.new()
+	sbody.name = "ShellCollision"
+	sbody.add_child(cshape)
+	add_child(sbody)
 
 
 func _build_window_glow() -> void:

@@ -3,18 +3,91 @@ extends CharacterBody3D
 ##
 ## Two movement modes, switched automatically:
 ## - Free drift (zero-G): WASD + Space/C relative to the view, damped.
-## - Asteroid gravity: within the asteroid's gravity range, "down" is the
-##   rock's centre (Mario Galaxy style) — walk around the whole sphere,
-##   Space jumps. Leaving the range returns to free drift.
+## - Ground mode (Issue #1, the "transparent ground" model): within the
+##   asteroid's gravity range a transparent ground plane — a facet — is
+##   generated at the avatar's feet, aligned to the avatar's facing.
+##   Controls and camera live entirely in that facet's frame (ordinary
+##   ground controls: yaw/pitch against the facet's up, horizon always
+##   level), so walking gives the camera NO automatic rotation at all.
+##   The facet's up only re-bases toward the true surface normal when
+##   the two have diverged past FACET_REBASE_ANGLE, and then gently,
+##   re-levelling the horizon while the view direction is preserved.
+##   Radial gravity remains only as the force that holds the avatar
+##   onto the rock (and lets it jump / be captured from drift); it no
+##   longer steers the camera. Leaving the range returns to free drift.
 ##
-## View: TPS by default, V toggles FPS. The view basis is re-aligned to the
-## current gravity-up every frame so the camera never rolls when the player
-## changes rocks or walks around the sphere.
+## Controls are the standard twin-stick layout everywhere: left stick /
+## WASD / left-half touch drag = move, right stick / mouse / right-half
+## touch drag = camera. Dash = Shift (or LB), uchumushi-field shift =
+## Q / right mouse (or RB): an instant move to the camera's aim point,
+## wall or no wall, paid for in potato gas. A two-or-more-finger
+## downward swipe on a screen half fires that hand's tool (signal
+## tool_used; the tools themselves arrive with Issue #9). No on-screen
+## buttons anywhere; portrait uses the identical scheme.
+##
+## View: TPS by default, V toggles FPS.
 
 const SPEED_DRIFT := 6.0
 const SPEED_WALK := 4.0
 const GRAVITY_ACCEL := 14.0
 const JUMP_SPEED := 6.0
+
+# Transparent ground facet (Issue #1): re-base only past this angle
+# between facet up and the true surface normal (radians), ease at this
+# rate, and stop once back inside the settle angle.
+const FACET_REBASE_ANGLE := 0.45
+const FACET_REBASE_RATE := 1.8
+const FACET_SETTLE_ANGLE := 0.06
+
+# Dash: a short thruster burst (soles), short cooldown, free.
+const DASH_IMPULSE := 7.5
+const DASH_COOLDOWN := 0.8
+# Uchumushi-field shift: instant move to the aim point, max range,
+# short cooldown, paid in potato gas from the home rock's store
+# (Issue #1: the soles' propulsion runs on potato gas).
+const SHIFT_RANGE := 12.0
+const SHIFT_COOLDOWN := 1.0
+const SHIFT_GAS_COST := 5.0
+# Touch tool gesture: two or more fingers on one half, centroid
+# travelling this many pixels downward, fires that hand's tool.
+const TOOL_SWIPE_PX := 70.0
+
+signal tool_used(hand: String)
+
+var uchumushi: Node3D = null  # Set by main.gd; react_shift() is called on shifts.
+
+var dash_cooldown_left := 0.0
+var shift_cooldown_left := 0.0
+var shift_count := 0          # Completed shifts (HUD / harness readout).
+var tool_use_count := 0
+var last_tool_hand := ""
+
+# Transparent-ground facet state. _yaw/_pitch are the player's look
+# angles inside the facet frame; _view_basis is rebuilt from them
+# every physics frame while the facet is active.
+var _facet_active := false
+var _facet_up := Vector3.UP
+var _facet_basis := Basis.IDENTITY
+var _facet_rebasing := false
+var _yaw := 0.0
+var _pitch := 0.0
+
+var _shift_pending := false
+var _dash_flash := 0.0  # Extra thruster glow right after a dash.
+var _streaks: Array = []  # Live shift streaks: {mi, mat, life}.
+
+# Touch state: index -> {pos, half}. The first left-half touch is the
+# move stick; right-half drags look. Per-half two-finger swipe state.
+var _touches: Dictionary = {}
+var _touch_move_id := -1
+var _touch_move_origin := Vector2.ZERO
+var _touch_move := Vector2.ZERO
+var _swipe_start_y := {"left": -1.0, "right": -1.0}
+var _swipe_fired := {"left": false, "right": false}
+
+# Test/dev hook: when active, _input_dir() returns this vector.
+var _input_override := Vector3.ZERO
+var _input_override_on := false
 
 var asteroid: Node3D = null  # Set by main.gd; needs global_position + gravity_outer.
 
@@ -1014,9 +1087,9 @@ func _animate(delta: float) -> void:
 	# Boot-sole thrusters: bright while drifting (brighter with
 	# speed), a faint ember on the ground or at rest.
 	if _thruster_mat != null:
-		var target_e := 0.25
+		var target_e := 0.25 + _dash_flash * 2.0
 		if not in_gravity:
-			target_e = 0.8 + clampf(velocity.length() / SPEED_DRIFT, 0.0, 1.0) * 2.4
+			target_e = 0.8 + clampf(velocity.length() / SPEED_DRIFT, 0.0, 1.0) * 2.4 + _dash_flash * 1.5
 		_thruster_mat.emission_energy_multiplier = lerpf(
 			_thruster_mat.emission_energy_multiplier, target_e, 1.0 - exp(-6.0 * delta))
 
@@ -1052,16 +1125,118 @@ func _unhandled_input(event: InputEvent) -> void:
 				_body.visible = not _fps
 			elif k.keycode == KEY_X:
 				set_face_variant(_face_idx + 1)
+			elif k.keycode == KEY_SHIFT:
+				perform_dash()
+			elif k.keycode == KEY_Q:
+				perform_shift()
 			elif k.keycode == KEY_ESCAPE:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			if mb.button_index == MOUSE_BUTTON_RIGHT:
+				perform_shift()
+	elif event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		if jb.pressed:
+			if jb.button_index == JOY_BUTTON_LEFT_SHOULDER:
+				perform_dash()
+			elif jb.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+				perform_shift()
+
+
+## Touch controls (Issue #1): no on-screen buttons — the screen is
+## two invisible zones. Left half: the first touch is a floating move
+## stick (drag = stick). Right half: drag = camera. Two or more
+## fingers swiping downward on a half fire that hand's tool. The
+## split is by viewport fraction, so portrait works identically.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var t := event as InputEventScreenTouch
+		var half := "left" if t.position.x < get_viewport().get_visible_rect().size.x * 0.5 else "right"
+		if t.pressed:
+			_touches[t.index] = {"pos": t.position, "half": half}
+			if half == "left" and _touch_move_id == -1:
+				_touch_move_id = t.index
+				_touch_move_origin = t.position
+				_touch_move = Vector2.ZERO
+			if _half_touch_count(half) == 2:
+				_swipe_start_y[half] = _half_centroid_y(half)
+		else:
+			_touches.erase(t.index)
+			if t.index == _touch_move_id:
+				_touch_move_id = -1
+				_touch_move = Vector2.ZERO
+			if _half_touch_count(half) < 2:
+				_swipe_start_y[half] = -1.0
+				_swipe_fired[half] = false
+	elif event is InputEventScreenDrag:
+		var d := event as InputEventScreenDrag
+		if not _touches.has(d.index):
+			return
+		var rec: Dictionary = _touches[d.index]
+		rec["pos"] = d.position
+		_touches[d.index] = rec
+		var half: String = rec["half"]
+		if _half_touch_count(half) >= 2:
+			# Multi-finger gesture on this half: only the tool swipe is
+			# tracked; stick/look stay frozen so the camera never jumps
+			# while a tool is being fired.
+			if not _swipe_fired[half] and float(_swipe_start_y[half]) >= 0.0:
+				if _half_centroid_y(half) - float(_swipe_start_y[half]) > TOOL_SWIPE_PX:
+					_swipe_fired[half] = true
+					_use_tool(half)
+			return
+		if d.index == _touch_move_id:
+			var off := (d.position - _touch_move_origin) / 90.0
+			_touch_move = off.limit_length(1.0)
+		elif half == "right":
+			_apply_look(d.relative.x * 2.2, d.relative.y * 2.2)
+
+
+func _half_touch_count(half: String) -> int:
+	var n := 0
+	for idx in _touches:
+		if String((_touches[idx] as Dictionary)["half"]) == half:
+			n += 1
+	return n
+
+
+func _half_centroid_y(half: String) -> float:
+	var sum := 0.0
+	var n := 0
+	for idx in _touches:
+		var rec: Dictionary = _touches[idx]
+		if String(rec["half"]) == half:
+			sum += (rec["pos"] as Vector2).y
+			n += 1
+	return sum / maxf(float(n), 1.0)
+
+
+## Fire one hand's tool. The tools themselves arrive with Issue #9;
+## for now this is the agreed stub: a signal the HUD (and later the
+## ring command) listens to.
+func _use_tool(hand: String) -> void:
+	tool_use_count += 1
+	last_tool_hand = hand
+	tool_used.emit(hand)
+
+
+## Dev/test hook: force the move-input vector (used by the harness).
+func set_input_override(v: Vector3, on: bool) -> void:
+	_input_override = v
+	_input_override_on = on
 
 
 func _apply_look(dx: float, dy: float) -> void:
 	var sens := 0.0025
+	if _facet_active:
+		# Ground mode: look is pure yaw/pitch inside the facet frame —
+		# the horizon is the facet plane and can never roll.
+		_yaw -= dx * sens
+		_pitch = clampf(_pitch - dy * sens, -1.45, 1.45)
+		return
 	_view_basis = Basis(_smooth_up, -dx * sens) * _view_basis
 	var right := _view_basis.x.normalized()
 	_view_basis = Basis(right, -dy * sens) * _view_basis
@@ -1081,7 +1256,171 @@ func _realign_view() -> void:
 	_view_basis = Basis(right, up2, back)
 
 
+## An orthonormal basis with the given up, its forward taken from
+## the given world forward reference (falling back to the previous
+## basis when the reference is degenerate).
+func _basis_with_up(up: Vector3, fwd_ref: Vector3, prev: Basis) -> Basis:
+	var back := -(fwd_ref - up * fwd_ref.dot(up))
+	if back.length() < 0.01:
+		back = -(prev.z - up * prev.z.dot(up))
+	if back.length() < 0.01:
+		back = up.cross(Vector3.RIGHT)
+	if back.length() < 0.01:
+		back = up.cross(Vector3.BACK)
+	back = back.normalized()
+	var right := up.cross(back).normalized()
+	return Basis(right, up, back)
+
+
+## Build the facet basis from _facet_up, with the facet's forward
+## taken from the given world forward reference (the direction the
+## avatar faces when the ground is generated).
+func _build_facet_basis(fwd_ref: Vector3) -> void:
+	_facet_basis = _basis_with_up(_facet_up, fwd_ref, _facet_basis)
+
+
+## Derive _yaw/_pitch so the current view keeps pointing along the
+## given world forward, expressed in the facet frame.
+func _derive_yaw_pitch(fwd_world: Vector3) -> void:
+	var l := (_facet_basis.inverse() * fwd_world.normalized()).normalized()
+	_pitch = asin(clampf(l.y, -1.0, 1.0))
+	_yaw = atan2(-l.x, -l.z)
+
+
+## A new transparent ground is generated: its up is the surface
+## normal here, its forward is where the avatar currently faces.
+func _enter_facet() -> void:
+	_facet_up = gravity_up
+	_build_facet_basis(-_view_basis.z)
+	_derive_yaw_pitch(-_view_basis.z)
+	_facet_active = true
+	_facet_rebasing = false
+
+
+## Facet upkeep: while the facet up and the true surface normal stay
+## within FACET_REBASE_ANGLE the ground — and therefore the camera —
+## does not move at all. Past that, a new ground is eased in: the up
+## rotates toward the surface normal at a capped rate while the view
+## direction is preserved, so only the horizon re-levels, gently.
+func _update_facet(delta: float) -> void:
+	var ang := _facet_up.angle_to(gravity_up)
+	if not _facet_rebasing and ang <= FACET_REBASE_ANGLE:
+		return
+	_facet_rebasing = true
+	var fwd := -_view_basis.z
+	_facet_up = _rotate_toward(_facet_up, gravity_up, FACET_REBASE_RATE * delta)
+	_build_facet_basis(fwd)
+	_derive_yaw_pitch(fwd)
+	if _facet_up.angle_to(gravity_up) < FACET_SETTLE_ANGLE:
+		_facet_rebasing = false
+
+
+## Dash: a short sole-thruster burst in the current move direction
+## (or straight ahead when no direction is held). Free, short
+## cooldown. Returns false when still cooling down.
+func perform_dash() -> bool:
+	if dash_cooldown_left > 0.0:
+		return false
+	var dir := _dash_direction()
+	if dir.length() < 0.01:
+		return false
+	velocity += dir * DASH_IMPULSE
+	dash_cooldown_left = DASH_COOLDOWN
+	_dash_flash = 1.0
+	return true
+
+
+func _dash_direction() -> Vector3:
+	var wish := _view_basis * _input_dir()
+	if in_gravity:
+		wish -= gravity_up * wish.dot(gravity_up)
+		if wish.length() < 0.1:
+			var fwd := -_view_basis.z
+			wish = fwd - gravity_up * fwd.dot(gravity_up)
+	else:
+		if wish.length() < 0.1:
+			wish = -_view_basis.z
+	if wish.length() < 0.01:
+		return Vector3.ZERO
+	return wish.normalized()
+
+
+## Uchumushi-field shift: hook the field of 宇虫 and move instantly
+## to the camera's aim point — a point in empty space is fine, no
+## wall needed. Paid in potato gas (SHIFT_GAS_COST from the home
+## rock). The teleport itself runs in _physics_process (the ray query
+## needs the physics space), so this only books the shift; it returns
+## false when cooling down or out of gas.
+func perform_shift() -> bool:
+	if shift_cooldown_left > 0.0 or _shift_pending:
+		return false
+	if asteroid == null or float(asteroid.get("gas")) < SHIFT_GAS_COST:
+		return false
+	_shift_pending = true
+	return true
+
+
+func _execute_shift() -> void:
+	_shift_pending = false
+	var from := _cam.global_position
+	var dir := -_cam.global_transform.basis.z.normalized()
+	var query := PhysicsRayQueryParameters3D.create(from, from + dir * SHIFT_RANGE)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var target := from + dir * SHIFT_RANGE
+	if not hit.is_empty():
+		target = (hit["position"] as Vector3) - dir * 0.9  # Stop short of the surface.
+	var start := global_position
+	asteroid.set("gas", float(asteroid.get("gas")) - SHIFT_GAS_COST)
+	global_position = target
+	velocity = Vector3.ZERO
+	shift_cooldown_left = SHIFT_COOLDOWN
+	shift_count += 1
+	if uchumushi != null:
+		uchumushi.call("react_shift", start, target)
+	_spawn_streak(start, target)
+
+
+## A brief additive streak along the shift path — the visible trace
+## of the 宇虫 field being hooked. One thin box, faded over 0.3 s.
+func _spawn_streak(a: Vector3, b: Vector3) -> void:
+	var len := a.distance_to(b)
+	if len < 0.5:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.albedo_color = Color(0.55, 0.95, 1.0, 0.85)
+	var box := BoxMesh.new()
+	box.size = Vector3(0.035, 0.035, 1.0)
+	var mi := MeshInstance3D.new()
+	mi.top_level = true
+	mi.mesh = box
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_transform = Transform3D(Basis.looking_at((b - a) / len, _smooth_up), (a + b) * 0.5)
+	mi.scale = Vector3(1.0, 1.0, len)
+	_streaks.append({"mi": mi, "mat": mat, "life": 0.30})
+
+
+func _update_streaks(delta: float) -> void:
+	for i in range(_streaks.size() - 1, -1, -1):
+		var s: Dictionary = _streaks[i]
+		var life: float = float(s["life"]) - delta
+		if life <= 0.0:
+			(s["mi"] as Node).queue_free()
+			_streaks.remove_at(i)
+		else:
+			s["life"] = life
+			(s["mat"] as StandardMaterial3D).albedo_color.a = 0.85 * life / 0.30
+
+
 func _input_dir() -> Vector3:
+	if _input_override_on:
+		return _input_override
 	var v := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_A):
 		v.x -= 1.0
@@ -1095,10 +1434,38 @@ func _input_dir() -> Vector3:
 		v.y += 1.0
 	if Input.is_physical_key_pressed(KEY_C):
 		v.y -= 1.0
+	# Twin stick: left stick moves (left half touch drag feeds in too).
+	var lx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	var ly := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
+	if absf(lx) > 0.2:
+		v.x += lx
+	if absf(ly) > 0.2:
+		v.z += ly
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+		v.y += 1.0
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_B):
+		v.y -= 1.0
+	v.x += _touch_move.x
+	v.z += _touch_move.y
+	if v.length() > 1.0:
+		v = v.limit_length(1.0)
 	return v
 
 
 func _physics_process(delta: float) -> void:
+	dash_cooldown_left = maxf(dash_cooldown_left - delta, 0.0)
+	shift_cooldown_left = maxf(shift_cooldown_left - delta, 0.0)
+	_dash_flash = maxf(_dash_flash - delta * 3.0, 0.0)
+	if _shift_pending:
+		_execute_shift()
+	_update_streaks(delta)
+
+	# Right stick looks (twin-stick layout), at a steady radian rate.
+	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X),
+		Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if rs.length() > 0.15:
+		_apply_look(rs.x * 900.0 * delta, rs.y * 900.0 * delta)
+
 	var center := global_position + Vector3(0, 0, 1000)  # Far away = no gravity if unset.
 	if asteroid != null:
 		center = asteroid.global_position
@@ -1111,11 +1478,20 @@ func _physics_process(delta: float) -> void:
 		# crossing the boundary is a gentle capture, not a switch.
 		var t := clampf((float(asteroid.get("gravity_outer")) - dist) / 2.5, 0.0, 1.0)
 		_grav_strength = lerpf(0.3, 1.0, t * t * (3.0 - 2.0 * t))
-		_smooth_up = _rotate_toward(_smooth_up, gravity_up, 4.5 * delta)
+		# Transparent ground: generate the facet on entry, then only
+		# re-base it past the divergence threshold (see _update_facet).
+		# The camera frame is the facet frame — walking rotates nothing.
+		if not _facet_active:
+			_enter_facet()
+		else:
+			_update_facet(delta)
+		_smooth_up = _facet_up
+		_view_basis = _facet_basis * Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _pitch)
 	else:
 		_grav_strength = 0.0
+		_facet_active = false
+		_realign_view()
 	up_direction = gravity_up
-	_realign_view()
 
 	var wish := _view_basis * _input_dir()
 
@@ -1123,6 +1499,16 @@ func _physics_process(delta: float) -> void:
 		_step_gravity(wish, delta)
 	else:
 		_step_drift(wish, delta)
+
+	# Stand the physics capsule on the ground frame: the capsule is
+	# radially symmetric, so only its up matters — aligned to the
+	# facet up in ground mode (the transparent ground made literal:
+	# the body stands ON the facet, not on the world Y axis), and to
+	# the smoothed up while drifting. Only the collision shape follows
+	# this rotation; camera, body visuals and lamp are global/top-level.
+	var stand_basis := _facet_basis if _facet_active else \
+		_basis_with_up(_smooth_up, -_view_basis.z, global_transform.basis)
+	global_transform = Transform3D(stand_basis, global_position)
 
 	# If we are standing on the rock, ride along when it drifts.
 	var was_on_floor := is_on_floor()
@@ -1151,12 +1537,14 @@ func _step_gravity(wish: Vector3, delta: float) -> void:
 	v_tan = v_tan.lerp(wish_tan * SPEED_WALK, 1.0 - exp(-10.0 * delta))
 
 	if is_on_floor():
-		if Input.is_physical_key_pressed(KEY_SPACE):
+		if Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A):
 			v_up = JUMP_SPEED
 		else:
 			v_up = -0.5  # Stay stuck to the surface.
 	else:
-		v_up -= GRAVITY_ACCEL * _grav_strength * delta
+		# Terminal velocity: a fall (or a wedged capsule's accumulated
+		# gravity) must never build up unbounded speed.
+		v_up = maxf(v_up - GRAVITY_ACCEL * _grav_strength * delta, -14.0)
 
 	velocity = v_tan + gravity_up * v_up
 

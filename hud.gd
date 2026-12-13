@@ -26,7 +26,7 @@ func _ready() -> void:
 	_status_label.text = "岩に近づいて、E でコケを送り込もう。"
 
 	var help := Label.new()
-	help.text = "操作: マウス=視点 / WASD=移動 / Space・C=上昇・下降（重力圏では Space=ジャンプ）\nV=一人称・三人称 切替 / E=コケを送る / F=芋を植える（空気30以上） / G=芋ガスで星を動かす（ガス20消費） / Esc=マウス解放"
+	help.text = "操作: 左スティック・WASD=移動 / 右スティック・マウス=視点 / Space・C=上昇・下降（地面では Space=ジャンプ）\nShift=ダッシュ / Q・右クリック=シフト（狙った点へ瞬間移動、芋ガス5消費） / タッチ: 左半分ドラッグ=移動、右半分ドラッグ=視点、2本指↓スワイプ=その手の道具\nV=一人称・三人称 切替 / E=コケを送る / F=芋を植える（空気30以上） / G=芋ガスで星を動かす（ガス20消費） / Esc=マウス解放"
 	help.add_theme_font_size_override("font_size", 14)
 	var help_pos := Control.new()
 	help_pos.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)

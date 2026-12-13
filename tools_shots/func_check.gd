@@ -1,9 +1,11 @@
 extends Node
-## TEMPORARY functional check harness for the Phase 1.9 pass.
+## Functional check harness (kept current per pass; Issue #1 latest).
 ## Instances the real main scene and verifies, with real physics:
 ## landing on the shell, moss -> air growth, potato -> gas growth,
-## gas burn -> asteroid movement, plus the new avatar systems (face
-## variant switching, blink lid, sole-thruster material).
+## gas burn -> asteroid movement, the avatar systems (face variant
+## switching, blink lid, sole-thruster material, hagoromo, sleeves),
+## and the Issue #1 controls (transparent-ground facet, dash,
+## uchumushi-field shift, touch zones / tool swipe).
 ## Run headless:
 ##   godot --headless --path . res://tools_shots/func_check.tscn
 
@@ -130,5 +132,125 @@ func _run() -> void:
 		" ang_l=", slv_l.rotation if slv_l != null else Vector3.ZERO,
 		" ang_r=", slv_r.rotation if slv_r != null else Vector3.ZERO)
 
+	# --- Controls remake (Issue #1): transparent ground, dash, shift, touch. ---
+	await _check_controls()
+
 	print("FUNC CHECK DONE")
 	get_tree().quit()
+
+
+func _touch(idx: int, pos: Vector2, pressed: bool) -> InputEventScreenTouch:
+	var t := InputEventScreenTouch.new()
+	t.index = idx
+	t.position = pos
+	t.pressed = pressed
+	return t
+
+
+func _drag(idx: int, pos: Vector2, rel: Vector2) -> InputEventScreenDrag:
+	var d := InputEventScreenDrag.new()
+	d.index = idx
+	d.position = pos
+	d.relative = rel
+	return d
+
+
+func _check_controls() -> void:
+	# Back to the rock; settle onto the surface — at the same
+	# settle-friendly shoulder the landing check above proved. The
+	# rock is still drifting from the burn test (it eases off over
+	# ~20 s), which would keep a resting player's global position
+	# permanently unstable, so stop the rock first.
+	_asteroid.set("drift_velocity", Vector3.ZERO)
+	_player.call("set_input_override", Vector3.ZERO, false)
+	_player.velocity = Vector3.ZERO
+	var cpn := Vector3(0.25, 1.0, 0.15).normalized()
+	var cdir := (cpn + Vector3(0.38, -0.12, 0.30)).normalized()
+	var csh := float(_asteroid.call("surface_height", cdir))
+	_player.global_position = _asteroid.global_position + cdir * (csh + 2.2)
+	var prev := _player.global_position
+	var stable := 0
+	for k in 300:
+		await get_tree().physics_frame
+		if _player.global_position.distance_to(prev) < 0.0005:
+			stable += 1
+			if stable >= 20:
+				break
+		else:
+			stable = 0
+		prev = _player.global_position
+	print("FUNC controls: settled=", stable >= 20,
+		" in_gravity=", _player.get("in_gravity"),
+		" facet_active=", _player.get("_facet_active"))
+
+	# Let any facet rebase from the landing finish, then level the
+	# view (pitch 0 = looking along the surface, not into the rock).
+	await _wait_phys(1.0)
+	_player.set("_pitch", 0.0)
+
+	# Facet deadband: walk forward 0.5 s. The surface normal rotates
+	# ~0.3 rad in that span — inside the 0.45 rebase threshold, so the
+	# facet up (and with it the camera) must not move AT ALL, while the
+	# player still covers ground and stays glued to the surface.
+	var facet0: Vector3 = _player.get("_facet_up")
+	_player.call("set_input_override", Vector3(0, 0, -1), true)
+	var walk_start := _player.global_position
+	await _wait_phys(0.5)
+	var facet_ang := facet0.angle_to(_player.get("_facet_up"))
+	var walked := _player.global_position.distance_to(walk_start)
+	await _wait_phys(1.0)
+	var wdir := (_player.global_position - _asteroid.global_position).normalized()
+	var gap := _player.global_position.distance_to(_asteroid.global_position) \
+		- float(_asteroid.call("surface_height", wdir))
+	print("FUNC facet: angle_change_in_0.5s=", snappedf(facet_ang, 0.001),
+		" walked_0.5s=", snappedf(walked, 0.01),
+		" surface_gap_after_1.5s=", snappedf(gap, 0.01), " (capsule rest ~0.63 on the smoothed shell)")
+	_player.call("set_input_override", Vector3.ZERO, false)
+	_player.velocity = Vector3.ZERO
+	await _wait_phys(0.3)
+
+	# Dash in open drift: burst displacement + cooldown gate.
+	_player.global_position = Vector3(30, 6, 0)
+	_player.velocity = Vector3.ZERO
+	await _wait_phys(0.2)
+	_player.call("set_input_override", Vector3(0, 0, -1), true)
+	var dash_start := _player.global_position
+	var dash_ok: bool = _player.call("perform_dash")
+	var dash_again: bool = _player.call("perform_dash")
+	await _wait_phys(0.4)
+	var dash_dist := _player.global_position.distance_to(dash_start)
+	print("FUNC dash: ok=", dash_ok, " second_blocked=", not dash_again,
+		" dist_in_0.4s=", snappedf(dash_dist, 0.01))
+	_player.call("set_input_override", Vector3.ZERO, false)
+	_player.velocity = Vector3.ZERO
+
+	# Shift in open drift: no-hit aim ray -> full-range teleport,
+	# potato gas is charged, cooldown engages.
+	await _wait_phys(0.3)  # Let the TPS camera settle behind the player.
+	_asteroid.set("gas", 30.0)
+	var shift_start := _player.global_position
+	var shift_ok: bool = _player.call("perform_shift")
+	await _wait_phys(0.2)
+	var shift_dist := _player.global_position.distance_to(shift_start)
+	print("FUNC shift: ok=", shift_ok, " dist=", snappedf(shift_dist, 0.01),
+		" gas_after=", snappedf(float(_asteroid.get("gas")), 0.01),
+		" count=", _player.get("shift_count"),
+		" second_blocked=", not _player.call("perform_shift"))
+	_player.velocity = Vector3.ZERO
+
+	# Touch: left-half drag is the move stick; a two-finger downward
+	# swipe on the right half fires the right hand's tool (stub).
+	var vp := _player.get_viewport().get_visible_rect().size
+	_player.call("_input", _touch(0, Vector2(vp.x * 0.25, vp.y * 0.5), true))
+	_player.call("_input", _drag(0, Vector2(vp.x * 0.25 + 60, vp.y * 0.5), Vector2(60, 0)))
+	var stick: Vector2 = _player.get("_touch_move")
+	_player.call("_input", _touch(0, Vector2(vp.x * 0.25 + 60, vp.y * 0.5), false))
+	print("FUNC touch move stick: x=", snappedf(stick.x, 0.01), " (expect ~0.67)")
+	_player.call("_input", _touch(1, Vector2(vp.x * 0.75, vp.y * 0.40), true))
+	_player.call("_input", _touch(2, Vector2(vp.x * 0.80, vp.y * 0.42), true))
+	_player.call("_input", _drag(1, Vector2(vp.x * 0.75, vp.y * 0.40 + 110), Vector2(0, 110)))
+	_player.call("_input", _drag(2, Vector2(vp.x * 0.80, vp.y * 0.42 + 110), Vector2(0, 110)))
+	_player.call("_input", _touch(1, Vector2(vp.x * 0.75, vp.y * 0.40 + 110), false))
+	_player.call("_input", _touch(2, Vector2(vp.x * 0.80, vp.y * 0.42 + 110), false))
+	print("FUNC touch tool swipe: count=", _player.get("tool_use_count"),
+		" hand=", _player.get("last_tool_hand"))
