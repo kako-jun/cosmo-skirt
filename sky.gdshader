@@ -1,7 +1,14 @@
 shader_type sky;
 
 // Cosmo Skirt — half-star sky (Phase 1.8: dreamy near nebulae, meteors,
-// giant comet; Phase 2.0: shaped spiral galaxies at several tilts).
+// giant comet; Phase 2.0: shaped spiral galaxies at several tilts;
+// Phase 2.2: the nebulae MOVE — cloud fields drift on minute-scale
+// periods, blob centres wander, and every ~10 minutes one giant nebula
+// swells up to fill half the sky, dominates, then leaves. Phase 2.2
+// also fixes the pure-black disc near the band pole: BAND_N was
+// mis-normalised (|BAND_N| = 1.0124), so bd = |dot(d, BAND_N)| exceeded
+// 1 within ~9 deg of the poles and pow(1.0 - bd, k) — undefined for
+// negative bases in GLSL — returned NaN, poisoning the whole pixel).
 // The inner half of the sky (toward `inner_direction`) is a FICTIONAL,
 // dreamy cosmos — not a Milky Way recreation. Big colourful nebula clouds
 // hang close enough to feel like destinations ("I want to go there"),
@@ -18,7 +25,15 @@ uniform vec3 inner_direction = vec3(0.0, 0.0, -1.0);
 uniform float meteor_time_override = -1.0;
 uniform float comet_progress_override = -1.0;
 
-const vec3 BAND_N = vec3(0.2857, 0.9524, 0.1905); // normalize(0.3, 1.0, 0.2)
+// True normalize(0.3, 1.0, 0.2). (The Phase 1.8–2.0 constant divided by
+// 1.05 instead of |(0.3,1,0.2)| = 1.0630, leaving |BAND_N| = 1.0124 —
+// see the header note. Every (1.0 - bd) below is additionally clamped
+// at 0 so a pole can never produce a negative pow() base again.)
+const vec3 BAND_N = vec3(0.28222, 0.94072, 0.18814);
+
+// The giant passing nebula (Phase 2.2): a ~10-minute cycle; the cloud
+// grows in over the first third, dominates the middle, then recedes.
+const float GIANT_PERIOD = 600.0;
 
 // Giant comet path (direction space, linearised). Deterministic so the
 // screenshot harness can aim at the head: s = start dir, v = travel dir.
@@ -87,6 +102,28 @@ float nebula_field(vec3 d, vec3 seed) {
 	return fbm(d * 2.45 + seed + warp * 1.35);
 }
 
+// Phase 2.2 — the sky is not a still image. The cloud fields are sampled
+// through a direction that sways by a few degrees on minute-scale
+// periods (two slow rotations, ~9 min and ~4-6 min), so the nebula
+// patterns churn and drift inside their anchored masks. Stars, galaxies
+// and events are NOT drifted — only the clouds move.
+vec3 sky_drift(vec3 d, float t) {
+	float a = 0.055 * sin(t * 0.01164) + 0.035 * sin(t * 0.02696 + 1.3);
+	float ca = cos(a);
+	float sa = sin(a);
+	vec3 r = vec3(ca * d.x + sa * d.z, d.y, -sa * d.x + ca * d.z);
+	float b = 0.040 * sin(t * 0.01666 + 0.6);
+	float cb = cos(b);
+	float sb = sin(b);
+	return vec3(r.x, cb * r.y - sb * r.z, sb * r.y + cb * r.z);
+}
+
+// Small slow wander for a nebula blob's centre (amplitude ~0.05 in
+// direction space, periods ~8-15 min, per-blob phase).
+vec3 wander(float t, float s1, float s2, float ph) {
+	return vec3(sin(t * s1 + ph), sin(t * s2 + ph * 1.7), 0.0) * 0.05;
+}
+
 vec3 star_layer(vec3 d, float scale, float thresh, float gain, float size) {
 	vec3 p = d * scale;
 	vec3 id = floor(p);
@@ -131,32 +168,58 @@ vec3 nebula_blob(vec3 d, vec3 center, vec3 deep, vec3 bright, float power, float
 
 // The close-nebula sky: several big destination clouds + the galaxy band
 // rebuilt from the same fields (soft, broken, no single bright streak).
-vec3 nebulae(vec3 d, float f1, float f2) {
+// Phase 2.2: each blob's centre wanders slowly (see wander()).
+vec3 nebulae(vec3 d, float f1, float f2, float t) {
 	vec3 col = vec3(0.0);
 	// Big teal/cyan cloud, upper left — the nearest-feeling destination.
-	col += nebula_blob(d, vec3(-0.45, 0.30, -0.84), vec3(0.02, 0.20, 0.28), vec3(0.25, 0.85, 0.85), 3.0, f1, 0.85);
+	col += nebula_blob(d, vec3(-0.45, 0.30, -0.84) + wander(t, 0.0113, 0.0071, 0.0), vec3(0.02, 0.20, 0.28), vec3(0.25, 0.85, 0.85), 3.0, f1, 0.85);
 	// Violet/magenta cloud, right.
-	col += nebula_blob(d, vec3(0.55, 0.12, -0.82), vec3(0.16, 0.05, 0.30), vec3(0.72, 0.34, 0.95), 3.5, f2, 0.80);
+	col += nebula_blob(d, vec3(0.55, 0.12, -0.82) + wander(t, 0.0091, 0.0127, 2.1), vec3(0.16, 0.05, 0.30), vec3(0.72, 0.34, 0.95), 3.5, f2, 0.80);
 	// Rose cloud, far left and low.
-	col += nebula_blob(d, vec3(-0.78, -0.22, -0.57), vec3(0.25, 0.06, 0.18), vec3(1.0, 0.45, 0.65), 5.0, f2, 0.70);
+	col += nebula_blob(d, vec3(-0.78, -0.22, -0.57) + wander(t, 0.0079, 0.0103, 4.2), vec3(0.25, 0.06, 0.18), vec3(1.0, 0.45, 0.65), 5.0, f2, 0.70);
 	// Blue/indigo cloud, below centre.
-	col += nebula_blob(d, vec3(0.08, -0.48, -0.87), vec3(0.03, 0.08, 0.30), vec3(0.30, 0.50, 1.0), 3.0, f1, 0.80);
+	col += nebula_blob(d, vec3(0.08, -0.48, -0.87) + wander(t, 0.0127, 0.0083, 1.3), vec3(0.03, 0.08, 0.30), vec3(0.30, 0.50, 1.0), 3.0, f1, 0.80);
 	// Small warm amber accent, upper right — a warm place to want to visit.
-	col += nebula_blob(d, vec3(0.38, 0.58, -0.73), vec3(0.28, 0.12, 0.02), vec3(1.0, 0.62, 0.25), 7.0, f1, 0.65);
+	col += nebula_blob(d, vec3(0.38, 0.58, -0.73) + wander(t, 0.0103, 0.0119, 5.0), vec3(0.28, 0.12, 0.02), vec3(1.0, 0.62, 0.25), 7.0, f1, 0.65);
 	// Deep blue backdrop glow straight ahead, so the middle never empties.
 	col += nebula_blob(d, vec3(0.0, 0.05, -1.0), vec3(0.02, 0.05, 0.20), vec3(0.15, 0.30, 0.70), 1.6, f2, 0.60);
 
 	// Galaxy band: same cloud fields, wider and softer than before, with
 	// only a whisper of the old warm core — a cloud river, not a streak.
 	float bd = abs(dot(d, BAND_N));
-	float band = pow(1.0 - bd, 4.0);
+	float band = pow(max(1.0 - bd, 0.0), 4.0);
 	float density = smoothstep(0.42, 0.90, f1) * (0.45 + 0.55 * f2);
 	vec3 band_col = mix(vec3(0.10, 0.16, 0.44), vec3(0.38, 0.18, 0.52), smoothstep(0.3, 0.9, f2));
 	band_col = mix(band_col, vec3(0.10, 0.36, 0.48), smoothstep(0.62, 0.95, f1) * 0.5);
 	col += band_col * band * density * 0.55;
-	col += vec3(0.95, 0.82, 0.62) * pow(1.0 - bd, 26.0) * (0.30 + 0.70 * density) * 0.22;
-	col += vec3(0.16, 0.20, 0.42) * pow(1.0 - bd, 2.0) * 0.25;
+	col += vec3(0.95, 0.82, 0.62) * pow(max(1.0 - bd, 0.0), 26.0) * (0.30 + 0.70 * density) * 0.22;
+	col += vec3(0.16, 0.20, 0.42) * pow(max(1.0 - bd, 0.0), 2.0) * 0.25;
 	return col;
+}
+
+// The giant passing nebula (Phase 2.2): once per GIANT_PERIOD the whole
+// inner sky gets a visitor — a cloud so close and so large that at its
+// peak it fills about half the sky, hangs there dominating the view,
+// then slowly recedes and is gone. The envelope is in minutes, not
+// seconds: grow p in [0.06, 0.30], dominate [0.30, 0.60], leave
+// [0.60, 0.92]. "Size" is the blob's angular power: at peak the power
+// drops toward 1, so the mask opens up to a hemisphere-scale cloud,
+// still broken into wisps by the shared field so it never reads as a
+// flat disc. The centre also slides sideways a little as it passes.
+vec3 giant_nebula(vec3 d, float f2, float t) {
+	float p = fract(t / GIANT_PERIOD);
+	float e = smoothstep(0.06, 0.30, p) * (1.0 - smoothstep(0.60, 0.92, p));
+	if (e <= 0.001) {
+		return vec3(0.0);
+	}
+	vec3 c = normalize(vec3(-0.16, 0.20, -0.966) + vec3(0.16 * (p - 0.48), 0.05 * sin(p * 6.2831 + 1.2), 0.0));
+	float power = mix(7.0, 1.12, e);
+	float m = pow(max(dot(d, c), 0.0), power);
+	float dens = smoothstep(0.42, 0.90, f2) * m;
+	vec3 col = mix(vec3(0.09, 0.05, 0.24), vec3(0.42, 0.52, 1.0), smoothstep(0.10, 0.95, f2));
+	// A rose heart where the cloud is densest.
+	col += vec3(0.95, 0.45, 0.65) * smoothstep(0.75, 1.0, f2) * m * 0.35;
+	return col * dens * (0.95 * e);
 }
 
 // One shooting star: a bright head with a short fading trail, travelling
@@ -312,15 +375,19 @@ vec3 galaxies(vec3 d) {
 
 vec3 starfield(vec3 d, float t) {
 	float bd = abs(dot(d, BAND_N));
-	float band_boost = 0.7 + 1.5 * pow(1.0 - bd, 4.0); // Denser near the band.
-	float f1 = nebula_field(d, vec3(0.0));
-	float f2 = nebula_field(d, vec3(5.3, 1.2, 8.4));
+	float band_boost = 0.7 + 1.5 * pow(max(1.0 - bd, 0.0), 4.0); // Denser near the band.
+	// Phase 2.2: the cloud fields drift (see sky_drift) — only the
+	// nebulae move; the star layers below stay fixed to d.
+	vec3 nd = sky_drift(d, t);
+	float f1 = nebula_field(nd, vec3(0.0));
+	float f2 = nebula_field(nd, vec3(5.3, 1.2, 8.4));
 	vec3 col = vec3(0.0);
 	col += star_layer(d, 20.0, 0.88, 1.15, 0.30) * band_boost;
 	col += star_layer(d, 46.0, 0.93, 0.85, 0.24) * band_boost;
-	col += star_layer(d, 95.0, 0.90, 0.55, 0.18) * (0.5 + 1.6 * pow(1.0 - bd, 6.0)); // Milky micro-stars.
+	col += star_layer(d, 95.0, 0.90, 0.55, 0.18) * (0.5 + 1.6 * pow(max(1.0 - bd, 0.0), 6.0)); // Milky micro-stars.
 	col += bright_stars(d);
-	col += nebulae(d, f1, f2);
+	col += nebulae(d, f1, f2, t);
+	col += giant_nebula(d, f2, t);
 	col += galaxies(d);
 	col += meteors(d, t);
 	col += comet(d, t);
@@ -333,8 +400,9 @@ void sky() {
 	float t = meteor_time_override >= 0.0 ? meteor_time_override : TIME;
 
 	// Inner space: blue-leaning cosmic indigo base, never pure black,
-	// with a soft large-scale nebula wash away from the clouds.
-	float wash = nebula_field(d, vec3(9.1, 4.4, 2.2));
+	// with a soft large-scale nebula wash away from the clouds. The
+	// wash drifts with the same slow sway as the cloud fields.
+	float wash = nebula_field(sky_drift(d, t), vec3(9.1, 4.4, 2.2));
 	vec3 base_inner = mix(vec3(0.014, 0.024, 0.070), vec3(0.040, 0.066, 0.155), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
 	base_inner += mix(vec3(0.05, 0.06, 0.16), vec3(0.14, 0.06, 0.22), wash) * smoothstep(0.45, 0.9, wash) * 0.5;
 	vec3 inner_col = base_inner + starfield(d, t);
