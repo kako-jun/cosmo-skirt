@@ -1186,10 +1186,11 @@ func _input(event: InputEvent) -> void:
 			if t.index == _touch_move_id:
 				_touch_move_id = -1
 				_touch_move = Vector2.ZERO
-			elif _touch_move_id >= 0 and _touches.has(_touch_move_id):
-				# The stick finger survives a lifted second finger:
+			elif rhalf == "left" and _touch_move_id >= 0 and _touches.has(_touch_move_id):
+				# The stick finger survives a lifted second LEFT finger:
 				# re-origin it where it is now, so the stick doesn't
-				# jump against its stale press point.
+				# jump against its stale press point. A right-half
+				# (look) finger lifting must not touch the left stick.
 				_touch_move_origin = (_touches[_touch_move_id] as Dictionary)["pos"]
 				_touch_move = Vector2.ZERO
 			if _half_touch_count(rhalf) < 2:
@@ -1432,6 +1433,8 @@ func _execute_shift() -> void:
 	asteroid.set("gas", float(asteroid.get("gas")) - SHIFT_GAS_COST)
 	global_position = target
 	velocity = Vector3.ZERO
+	_dash_time = 0.0  # A shift must not resume a pre-shift ground dash.
+	_dash_dir = Vector3.ZERO
 	shift_cooldown_left = SHIFT_COOLDOWN
 	shift_count += 1
 	if uchumushi != null:

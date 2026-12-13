@@ -241,6 +241,7 @@ func _check_controls() -> void:
 	_player.set("_yaw", atan2(-ll.x, -ll.z))
 	await _wait_phys(1.0)  # Any landing rebase finishes.
 	var facet_start: Vector3 = _player.get("_facet_up")
+	var view_fwd_start := -(_player.get("_view_basis") as Basis).z.normalized()
 	_player.call("set_input_override", Vector3(0, 0, -1), true)
 	await _wait_phys(2.2)
 	_player.call("set_input_override", Vector3.ZERO, false)
@@ -251,9 +252,12 @@ func _check_controls() -> void:
 	var lgap := _player.global_position.distance_to(_asteroid.global_position) \
 		- float(_asteroid.call("surface_height",
 			(_player.global_position - _asteroid.global_position).normalized()))
+	var view_fwd_end := -(_player.get("_view_basis") as Basis).z.normalized()
 	print("FUNC facet rebase: facet_moved=", snappedf(facet_start.angle_to(facet_end), 0.01),
 		" rad, settle_angle_after_stop=", snappedf(settle_ang, 0.001),
-		" surface_gap=", snappedf(lgap, 0.01))
+		" surface_gap=", snappedf(lgap, 0.01),
+		" view_dir_drift_across_rebase=", snappedf(view_fwd_start.angle_to(view_fwd_end), 0.001),
+		" rad (look direction must survive rebases)")
 
 	# Dash in open drift: burst displacement + cooldown gate.
 	_player.global_position = Vector3(30, 6, 0)
@@ -316,11 +320,31 @@ func _check_controls() -> void:
 	await _wait_phys(1.2)  # Cooldown clears.
 	_asteroid.set("gas", 2.0)
 	var starved_pos := _player.global_position
+	var starved_count: int = _player.get("shift_count")
 	var starved_ok: bool = _player.call("perform_shift")
 	await _wait_phys(0.2)
 	print("FUNC shift starved: booked=", starved_ok,
-		" count_delta=", int(_player.get("shift_count")) - count_before - 1,
+		" count_delta=", int(_player.get("shift_count")) - starved_count,
 		" moved=", snappedf(_player.global_position.distance_to(starved_pos), 0.01))
+
+	# Execution-time gas recheck: book with a full tank, then drain
+	# it BEFORE the next physics frame executes the booking — the
+	# shift must abort free (no move, no count, tank untouched).
+	_player.global_position = Vector3(30, 6, 0)
+	_player.velocity = Vector3.ZERO
+	await _wait_phys(0.3)  # TPS camera settles behind the player.
+	_asteroid.set("gas", 30.0)
+	var drain_pos := _player.global_position
+	var drain_count: int = _player.get("shift_count")
+	var drain_booked: bool = _player.call("perform_shift")
+	_asteroid.set("gas", 2.0)
+	await _wait_phys(0.2)
+	print("FUNC shift drained: booked=", drain_booked,
+		" count_delta=", int(_player.get("shift_count")) - drain_count,
+		" moved=", snappedf(_player.global_position.distance_to(drain_pos), 0.01),
+		" gas_after=", snappedf(float(_asteroid.get("gas")), 0.01),
+		" (uncharged: a 5.0 fare would show <= 0; +0.3 is passive potato gas at 1.5/s)")
+	_player.velocity = Vector3.ZERO
 
 	# Touch: left-half drag is the move stick; a two-finger downward
 	# swipe on the right half fires the right hand's tool (stub).
