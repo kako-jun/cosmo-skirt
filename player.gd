@@ -159,6 +159,25 @@ var _slv_vel: Array = [Vector2.ZERO, Vector2.ZERO]
 var _slv_prev_arm: Array = [0.0, 0.0]
 var _slv_prev_armvel: Array = [0.0, 0.0]
 var _slv_prev_lvel := Vector3.ZERO
+# Front cloth (this pass): the kimono front is two overlapping
+# parametric panels on the chest (wearer's-left panel over the right
+# — 左前), and the cream collar band is no longer two rigid boxes but
+# a pair of soft cloth strips in the hagoromo's language: segmented
+# strips rebuilt every frame, sine wave + velocity lag, same toon
+# material family. The main strip runs neck -> throat -> diagonally
+# down the overlap seam to the obi, the path a kimono collar band
+# actually takes; the short sub strip forms the other leg of the
+# neck V and tucks under at the throat.
+const RIB_SEGMENTS := 22
+var _ribbon_meshes: Array = []  # One ArrayMesh per collar strip.
+var _ribbon_paths: Array = []  # Per strip: {pts, widths, phase}.
+var _ribbon_lag := Vector3.ZERO  # Smoothed local velocity (cloth lag).
+var _front_panel_meshes: Array = []  # The two static overlap panels.
+# Face mask (this pass): an opaque black annulus on the helmet front
+# — a circular frame with a round hole; the face shows through the
+# hole (bangs to chin) instead of floating in the open bubble with
+# the dark socket peeking at the jaw sides.
+var _mask_mi: MeshInstance3D
 var _anim_t := 0.0
 var _stride_phase := 0.0
 var _swing := 0.0      # Smoothed walk-swing amount, 0..1.
@@ -323,14 +342,12 @@ func _build_body() -> void:
 	hakama.radial_segments = 16
 	_part(_rig, hakama, nezumi, Vector3(0, -0.27, 0))
 
-	# --- Crossed collar: two cream under-collar bands forming a V on
-	# the chest, with indigo outer bands just outside them. Thin boxes
-	# hugging the capsule's front slope.
-	for s in [-1.0, 1.0]:
-		_part(_rig, _box(Vector3(0.080, 0.42, 0.028)), kinari,
-			Vector3(0.082 * s, 0.17, -0.285), Vector3.ONE, Vector3(-0.18, 0, 0.60 * s))
-		_part(_rig, _box(Vector3(0.052, 0.42, 0.030)), ai,
-			Vector3(0.140 * s, 0.17, -0.282), Vector3.ONE, Vector3(-0.18, 0, 0.60 * s))
+	# --- Kimono front (this pass): two overlapping parametric panels
+	# on the chest (wearer's-left over the right — 左前) and the cream
+	# collar band as soft cloth strips over them. The straight rigid
+	# collar boxes of Phase 1.9 are gone: they read as straps.
+	_build_front_panels()
+	_build_front_ribbons()
 
 	# --- Obi: a wide vermillion band around the waist, a mustard
 	# obijime cord across its middle, and a small flat knot at the back
@@ -375,6 +392,334 @@ func _build_body() -> void:
 
 	# --- Hagoromo ribbons from the shoulders (Phase 2.1) ---
 	_build_hagoromo()
+
+
+## Chest surface point on a capsule-parallel shell around the torso
+## (base radius 0.30, top-cap centre at y = 0.03 — the torso capsule's
+## own geometry), pushed out by r_off. phi is the azimuth in degrees
+## (0 = front, + toward the wearer's right / +X), y the height.
+## Returns [position, outward normal] in rig space.
+func _chest_surf(phi_deg: float, y: float, r_off: float) -> Array:
+	var r := 0.30 + r_off
+	var phi := deg_to_rad(phi_deg)
+	var sp := sin(phi)
+	var cp := cos(phi)
+	if y > 0.03:
+		var dy := y - 0.03
+		var rr := sqrt(maxf(r * r - dy * dy, 0.000001))
+		var pos := Vector3(rr * sp, y, -rr * cp)
+		return [pos, (pos - Vector3(0, 0.03, 0)) / r]
+	var pos2 := Vector3(r * sp, y, -r * cp)
+	return [pos2, Vector3(sp, 0.0, -cp)]
+
+
+## A rig-space point's offset from the torso capsule surface, in the
+## same metric _chest_surf builds on (sphere around the top-cap
+## centre above y = 0.03, cylinder radius below it).
+func _surf_off(p: Vector3) -> float:
+	if p.y > 0.03:
+		return (p - Vector3(0, 0.03, 0)).length() - 0.30
+	return Vector2(p.x, p.z).length() - 0.30
+
+
+## The kimono overlap seam on the chest: the azimuth (degrees) of the
+## over panel's free edge at height y. Near the throat it sits almost
+## at the centre; it runs diagonally down toward the wearer's right
+## (+X) and reaches the obi at +38 degrees — a kimono collar line.
+func _seam_phi(y: float) -> float:
+	return lerpf(-3.0, 38.0, clampf((0.315 - y) / 0.375, 0.0, 1.0))
+
+
+## One front panel: a parametric patch on the chest shell. The over
+## panel spans from the wearer's-left side to the seam; the under
+## panel starts tucked 8 degrees below the seam and runs to the
+## wearer's-right side. Rows run from y_top down to y_bot.
+func _front_panel_mesh(r_off: float, rows: int, cols: int,
+		y_top: float, y_bot: float, over: bool) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for j in rows + 1:
+		var y := lerpf(y_top, y_bot, float(j) / rows)
+		var seam := _seam_phi(y)
+		var lo := seam - 8.0
+		var hi := 56.0
+		if over:
+			lo = -56.0
+			hi = seam
+		for i in cols + 1:
+			var phi := lerpf(lo, hi, float(i) / cols)
+			var s := _chest_surf(phi, y, r_off)
+			verts.append(s[0])
+			normals.append(s[1])
+			uvs.append(Vector2(float(i) / cols, float(j) / rows))
+	for j in rows:
+		for i in cols:
+			var a := j * (cols + 1) + i
+			var b := a + 1
+			var c := a + cols + 1
+			var d := c + 1
+			idx.append_array([a, b, c, b, d, c])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## Kimono front panels （左前）: the wearer's-right panel lies under,
+## the wearer's-left panel overlaps it. The over panel rides 0.011
+## further out and keeps the torso's indigo; the under panel is a
+## clearly darker shade. The radial step plus the shade difference
+## makes the diagonal overlap seam read as a real seam. Both panels
+## tuck behind the obi at the bottom and into the helmet at the top.
+func _build_front_panels() -> void:
+	var ai := _flat_toon(Color(0.34, 0.41, 0.58), Color(0.55, 0.70, 1.0), 0.25)
+	var ai_dark := _flat_toon(Color(0.25, 0.31, 0.46), Color(0.48, 0.62, 0.92), 0.22)
+	var under := MeshInstance3D.new()
+	under.mesh = _front_panel_mesh(0.005, 10, 10, 0.315, -0.06, false)
+	under.material_override = ai_dark
+	under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rig.add_child(under)
+	_front_panel_meshes.append(under.mesh)
+	var over := MeshInstance3D.new()
+	over.mesh = _front_panel_mesh(0.016, 10, 12, 0.315, -0.06, true)
+	over.material_override = ai
+	over.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rig.add_child(over)
+	_front_panel_meshes.append(over.mesh)
+
+
+## The collar-cloth texture (96x256): kinari cream with a soft
+## lengthwise shading toward the tip, thin indigo edge lines (the
+## hagoromo's edge treatment, in the suit's indigo) and faint
+## cross-stripes. Image y runs root (neck) to tip, matching the
+## strips' v = 0..1.
+func _draw_ribbon() -> Image:
+	var img := Image.create(96, 256, false, Image.FORMAT_RGBA8)
+	var root_c := Color(0.87, 0.82, 0.71)
+	var tip_c := Color(0.79, 0.73, 0.61)
+	var edge := Color(0.34, 0.41, 0.58)
+	for y in 256:
+		var t := float(y) / 255.0
+		var c := root_c.lerp(tip_c, t)
+		var ph := fmod(float(y) * 0.045, 1.0)
+		if ph < 0.14:
+			c = c.lerp(Color(0.93, 0.89, 0.77), 0.08 * (1.0 - ph / 0.14))
+		for x in 96:
+			var cc := c
+			if x < 3 or x > 92:
+				cc = edge
+			img.set_pixel(x, y, cc)
+	return img
+
+
+func _catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t
+		+ (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+		+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+
+
+## Catmull-Rom resample of a control path given as Vector3s of
+## (phi degrees, y, surface offset) into segments+1 points.
+func _resample_path(ctrl: Array, segments: int) -> Array:
+	var pts: Array = []
+	var n := ctrl.size()
+	for j in segments + 1:
+		var t := float(j) / segments * float(n - 1)
+		var k := mini(int(t), n - 2)
+		var f := t - float(k)
+		var p0: Vector3 = ctrl[maxi(k - 1, 0)]
+		var p1: Vector3 = ctrl[k]
+		var p2: Vector3 = ctrl[k + 1]
+		var p3: Vector3 = ctrl[mini(k + 2, n - 1)]
+		pts.append(_catmull(p0, p1, p2, p3, f))
+	return pts
+
+
+## One collar strip: resample its control path, precompute its width
+## profile (full at the collar, tapering at the free/tucked tip), and
+## register its (initially empty) ArrayMesh for the per-frame rebuild.
+## floor_a/floor_b bound the strip's surface offset from below (the
+## panel it rides on + clearance, at the root / at the tip), ceil_b
+## bounds it from above at the tip (the panel it must stay tucked
+## under), tip_t0 is where the tip bounds start blending in, and
+## ceil_head is how much headroom the ceiling still grants before
+## the blend (it closes cubically, so the dive into the tuck bites
+## over the last rows instead of only at the final one). The
+## per-frame update clamps into these bounds, so the wave and the
+## lag can ripple the cloth but never sink it through the chest or
+## pop a tucked tip back out.
+func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float,
+		floor_a: float, floor_b: float, ceil_b: float, tip_t0: float,
+		ceil_head: float) -> void:
+	var pts := _resample_path(ctrl, RIB_SEGMENTS)
+	var widths := PackedFloat32Array()
+	for j in pts.size():
+		var t := float(j) / (pts.size() - 1)
+		var w := wide * lerpf(0.82, 1.0, smoothstep(0.0, 0.25, t))
+		w *= lerpf(1.0, 0.42, smoothstep(0.78, 1.0, t))
+		widths.append(w)
+	var mesh := ArrayMesh.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-1.5, -1.5, -1.5), Vector3(3, 3, 3))
+	_rig.add_child(mi)
+	_ribbon_meshes.append(mesh)
+	_ribbon_paths.append({"pts": pts, "widths": widths, "phase": phase,
+		"floor_a": floor_a, "floor_b": floor_b, "ceil_b": ceil_b,
+		"tip_t0": tip_t0, "ceil_head": ceil_head})
+
+
+## The cream collar band as cloth: two segmented strips in the
+## hagoromo's language — same toon material family, procedural cloth
+## texture, rebuilt every frame with a travelling sine wave and a
+## velocity lag (see _update_front_ribbons), so the band reads as
+## fabric lying on the chest instead of a rigid strap. The main strip
+## runs from the left of the neck down to the throat and then
+## diagonally along the overlap seam to the obi — the path a kimono
+## collar band actually takes. The short sub strip forms the other
+## leg of the neck V; its tip dives under the over panel at the
+## throat (its surface offset ends below the over panel's).
+func _build_front_ribbons() -> void:
+	var rib_mat := ShaderMaterial.new()
+	rib_mat.shader = ToonShader
+	var flat_n := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	flat_n.fill(Color(0.5, 0.5, 1.0))
+	rib_mat.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(_draw_ribbon()))
+	rib_mat.set_shader_parameter("normal_tex", ImageTexture.create_from_image(flat_n))
+	rib_mat.set_shader_parameter("use_texture", true)
+	rib_mat.set_shader_parameter("use_triplanar", false)
+	rib_mat.set_shader_parameter("tex_scale", 1.0)
+	rib_mat.set_shader_parameter("tint", Color.WHITE)
+	rib_mat.set_shader_parameter("rim_color", Vector3(0.9, 0.85, 0.7))
+	rib_mat.set_shader_parameter("rim_strength", 0.30)
+	# Control paths in (phi deg, y, surface offset) space.
+	var main_ctrl: Array = [
+		Vector3(-21.0, 0.312, 0.0200),
+		Vector3(-16.5, 0.288, 0.0200),
+		Vector3(-9.0, 0.262, 0.0202),
+		Vector3(-2.5, 0.238, 0.0205),
+	]
+	for y in [0.20, 0.15, 0.10, 0.05, 0.0]:
+		main_ctrl.append(Vector3(_seam_phi(y) - 6.5, y, 0.0195))
+	main_ctrl.append(Vector3(_seam_phi(-0.03) - 6.0, -0.03, 0.0185))
+	main_ctrl.append(Vector3(_seam_phi(-0.055) - 5.0, -0.055, 0.0155))
+	# Main strip rides the over panel (offset 0.016): floor is the
+	# panel + 0.0025 clearance, easing down at the tip, where a
+	# ceiling just under the panel keeps the tuck tucked.
+	_make_ribbon(main_ctrl, 0.0, rib_mat, 0.062, 0.0185, 0.0138, 0.0155, 0.82, 0.030)
+	var sub_ctrl: Array = [
+		Vector3(21.0, 0.312, 0.0105),
+		Vector3(14.0, 0.282, 0.0105),
+		Vector3(7.0, 0.258, 0.0115),
+		Vector3(3.2, 0.244, 0.0135),
+	]
+	# Sub strip rides the under panel (offset 0.005); its tip ends
+	# under the over panel, so it gets the same tip ceiling, with
+	# less headroom (it is a short, mostly flat band).
+	_make_ribbon(sub_ctrl, 1.9, rib_mat, 0.056, 0.0075, 0.0075, 0.0155, 0.70, 0.012)
+
+
+## Rebuild both collar strips for this frame. Base points lie on the
+## chest shell; a travelling sine lifts them off the surface (more
+## toward the free ends), zero-G lets the ends float up, and a
+## smoothed velocity lag drags the cloth behind the body's motion.
+## Two constraints keep the cloth honest (review, PR #22): the total
+## surface offset (base + lift) is clamped into the strip's
+## [floor, ceiling] bounds, so a wave trough rests ON the panel
+## instead of sinking through it and a tucked tip stays tucked; and
+## the lag is projected onto the shell's tangent plane, so it slides
+## the band along the chest instead of pushing it in. All smoothing
+## is exponential — frame-rate independent, like the hagoromo.
+func _update_front_ribbons(delta: float) -> void:
+	if _ribbon_meshes.size() < 2:
+		return
+	var local_vel := _view_basis.inverse() * velocity
+	var lag_target := -local_vel * 0.006
+	if lag_target.length() > 0.022:
+		lag_target = lag_target.normalized() * 0.022
+	_ribbon_lag = _ribbon_lag.lerp(lag_target, 1.0 - exp(-5.0 * delta))
+	var energy := 0.7 + _swing * 0.45 + _float_amt * 0.9
+	for si in _ribbon_meshes.size():
+		var data: Dictionary = _ribbon_paths[si]
+		var pts: Array = data["pts"]
+		var widths: PackedFloat32Array = data["widths"]
+		var phase: float = data["phase"]
+		var count := pts.size()
+		var centres: Array[Vector3] = []
+		centres.resize(count)
+		for j in count:
+			var t := float(j) / float(count - 1)
+			var cp: Vector3 = pts[j]
+			var lift := sin(_anim_t * 2.4 - t * 5.5 + phase) * (0.0030 + 0.0080 * t)
+			lift += sin(_anim_t * 3.7 - t * 9.0 + phase * 1.7) * 0.0022 * t
+			lift *= energy
+			lift += _float_amt * 0.011 * t * t * t
+			var tip_mix := smoothstep(float(data["tip_t0"]), 1.0, t)
+			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix)
+			var ceil_off := float(data["ceil_b"]) \
+				+ pow(1.0 - tip_mix, 3.0) * float(data["ceil_head"])
+			var eff_off := clampf(cp.z + lift, floor_off, ceil_off)
+			var s := _chest_surf(cp.x, cp.y, eff_off)
+			var pos: Vector3 = s[0]
+			var nrm: Vector3 = s[1]
+			var lag_tan := _ribbon_lag - nrm * _ribbon_lag.dot(nrm)
+			pos += lag_tan * (t * t)
+			# Tangent-plane geometry: sliding along the plane slightly
+			# inflates the radial offset. Pull the point back onto the
+			# clamped shell if the lag pushed it past the ceiling.
+			var off_now := _surf_off(pos)
+			if off_now > ceil_off:
+				pos -= nrm * (off_now - ceil_off)
+			centres[j] = pos
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var idx := PackedInt32Array()
+		for j in count:
+			var t := float(j) / float(count - 1)
+			var tanv: Vector3
+			if j == 0:
+				tanv = centres[1] - centres[0]
+			elif j == count - 1:
+				tanv = centres[j] - centres[j - 1]
+			else:
+				tanv = centres[j + 1] - centres[j - 1]
+			var cp2: Vector3 = pts[j]
+			var nrm2: Vector3 = _chest_surf(cp2.x, cp2.y, cp2.z)[1]
+			var wdir := nrm2.cross(tanv)
+			if wdir.length() < 0.001:
+				wdir = Vector3.RIGHT
+			wdir = wdir.normalized()
+			var hw := widths[j] * 0.5
+			verts.append(centres[j] - wdir * hw)
+			verts.append(centres[j] + wdir * hw)
+			normals.append(nrm2)
+			normals.append(nrm2)
+			uvs.append(Vector2(0.0, t))
+			uvs.append(Vector2(1.0, t))
+		for j in count - 1:
+			var a := j * 2
+			idx.append_array([a, a + 1, a + 2, a + 1, a + 3, a + 2])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_INDEX] = idx
+		var mesh := _ribbon_meshes[si] as ArrayMesh
+		mesh.clear_surfaces()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 
 ## The back emblem: a square panel carrying a crest texture. The
@@ -540,8 +885,74 @@ func _build_face() -> void:
 	_lid.visible = false
 	_rig.add_child(_lid)
 
+	# Black circular mask frame over the face (see _build_mask).
+	_build_mask()
+
 	_build_face_variants()
 	set_face_variant(0)
+
+
+## The black mask frame: an opaque spherical annulus centred on
+## FACE_CENTER, its hole axis tilted to the face's centre (elevation
+## +13 deg). The hole (angular radius ~45 deg) frames the face bangs
+## to chin; the disc runs out to 83 deg, where its rim dives into the
+## helmet shell, so the composition reads helmet -> black circular
+## frame -> face through the round hole. A short lip steps back from
+## the hole's edge so the opening has a finished thickness. The frame
+## covers the dark socket everywhere around the face — the old "face
+## floating in the bubble, socket diamonds peeking at the jaw sides"
+## read is gone. The transparent visor still floats over it.
+func _build_mask() -> void:
+	var mask_mat := _flat_toon(Color(0.03, 0.035, 0.05), Color(0.5, 0.62, 0.85), 0.55)
+	_mask_mi = MeshInstance3D.new()
+	_mask_mi.mesh = _make_mask_mesh()
+	_mask_mi.material_override = mask_mat
+	_mask_mi.position = FACE_CENTER
+	_mask_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rig.add_child(_mask_mi)
+
+
+func _make_mask_mesh() -> ArrayMesh:
+	var axis := Vector3(0.0, sin(deg_to_rad(13.0)), -cos(deg_to_rad(13.0)))
+	var u := Vector3.RIGHT
+	var v := axis.cross(u).normalized()
+	# (polar angle deg from the hole axis, shell radius): a short lip
+	# stepping back from the hole's edge first, then the disc running
+	# outward, its rim radius easing back so it tucks into the shell.
+	var rings: Array = [
+		[44.3, 0.2185], [45.2, 0.2215], [54.0, 0.2215],
+		[64.0, 0.2210], [74.0, 0.2195], [83.0, 0.2160],
+	]
+	var segs := 40
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for j in rings.size():
+		var th := deg_to_rad(float(rings[j][0]))
+		var r := float(rings[j][1])
+		for i in segs + 1:
+			var ph := TAU * float(i) / segs
+			var dir: Vector3 = axis * cos(th) + (u * cos(ph) + v * sin(ph)) * sin(th)
+			verts.append(dir * r)
+			normals.append(dir)
+			uvs.append(Vector2(float(i) / segs, float(j) / float(rings.size() - 1)))
+	for j in rings.size() - 1:
+		for i in segs:
+			var a := j * (segs + 1) + i
+			var b := a + 1
+			var c := a + segs + 1
+			var d := c + 1
+			idx.append_array([a, b, c, b, d, c])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## Curved patch matching the head sphere (radius 0.2135 around
@@ -1138,6 +1549,9 @@ func _animate(delta: float) -> void:
 	# hagoromo ribbon strips follow the body's motion.
 	_update_sleeves(delta)
 	_update_hagoromo(delta)
+	# Collar cloth (this pass): the kimono front's cream band ripples
+	# gently on the chest, in the same cloth language.
+	_update_front_ribbons(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:

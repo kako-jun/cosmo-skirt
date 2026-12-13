@@ -132,6 +132,33 @@ func _run() -> void:
 		" ang_l=", slv_l.rotation if slv_l != null else Vector3.ZERO,
 		" ang_r=", slv_r.rotation if slv_r != null else Vector3.ZERO)
 
+	# --- Front cloth + mask (this pass): the overlap panels are
+	# static; the collar ribbons must be live (vertices move between
+	# samples — the player is still drifting from the hagoromo check);
+	# the black mask frame must exist with its annulus vertex count.
+	var panels: Array = _player.get("_front_panel_meshes")
+	var ribbons: Array = _player.get("_ribbon_meshes")
+	print("FUNC front: panels=", panels.size(), " ribbons=", ribbons.size())
+	if ribbons.size() == 2:
+		var rib_before: Array = []
+		for rm0 in ribbons:
+			rib_before.append((rm0 as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+		await _wait_phys(0.35)
+		for si in 2:
+			var ra := ((ribbons[si] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			var rb: PackedVector3Array = rib_before[si]
+			var rmove := 0.0
+			if rb.size() == ra.size():
+				for vi in rb.size():
+					rmove = maxf(rmove, rb[vi].distance_to(ra[vi]))
+			print("FUNC front ribbon ", si, ": verts=", ra.size(),
+				" max_vertex_move_in_0.35s=", snappedf(rmove, 0.001))
+	var mask_mi: MeshInstance3D = _player.get("_mask_mi")
+	var mask_verts := 0
+	if mask_mi != null and mask_mi.mesh != null:
+		mask_verts = (mask_mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	print("FUNC mask: present=", mask_mi != null, " verts=", mask_verts)
+
 	# --- Controls remake (Issue #1): transparent ground, dash, shift, touch. ---
 	await _check_controls()
 
