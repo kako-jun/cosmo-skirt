@@ -188,6 +188,9 @@ func _run() -> void:
 			" lid_rot_x_deg=", snappedf(rad_to_deg(lid_mi.rotation.x), 0.01))
 	_player.call("set_face_variant", 0)
 
+	# --- HUD (Issue #3): tapes, minimap, meters. ---
+	await _check_hud()
+
 	# --- Controls remake (Issue #1): transparent ground, dash, shift, touch. ---
 	await _check_controls()
 
@@ -418,3 +421,67 @@ func _check_controls() -> void:
 	_player.call("_input", _touch(2, Vector2(vp.x * 0.80, vp.y * 0.42 + 110), false))
 	print("FUNC touch tool swipe: count=", _player.get("tool_use_count"),
 		" hand=", _player.get("last_tool_hand"))
+
+
+func _check_hud() -> void:
+	var hud = _main.get("_hud")
+	var view = hud.get("_view") if hud != null else null
+	print("FUNC hud: view_present=", view != null)
+	if view == null:
+		return
+	# Direction math against the world frame (inner = -Z, outer = +Z,
+	# along-hem = +/-X, up = +Y), via the view script's static helpers.
+	var hv = load("res://hud_view.gd")
+	print("FUNC hud azimuth: inner=", snappedf(float(hv.azimuth_of(Vector3(0, 0, -1))), 0.01),
+		" hem_plus=", snappedf(float(hv.azimuth_of(Vector3(1, 0, 0))), 0.01),
+		" outer=", snappedf(float(hv.azimuth_of(Vector3(0, 0, 1))), 0.01),
+		" hem_minus=", snappedf(float(hv.azimuth_of(Vector3(-1, 0, 0))), 0.01))
+	print("FUNC hud elevation: up=", snappedf(float(hv.elevation_of(Vector3(0, 1, 0))), 0.01),
+		" level=", snappedf(float(hv.elevation_of(Vector3(0, 0, -1))), 0.01),
+		" down=", snappedf(float(hv.elevation_of(Vector3(0, -1, 0))), 0.01))
+	# Layout: the four HUD blocks must never overlap, either way up.
+	for vp in [Vector2(1280, 720), Vector2(720, 1280)]:
+		var r: Dictionary = view.call("layout_rects", vp)
+		var keys := ["htape", "vtape", "minimap", "meters"]
+		var overlaps := false
+		for i in keys.size():
+			for j in range(i + 1, keys.size()):
+				if (r[keys[i]] as Rect2).intersects(r[keys[j]] as Rect2):
+					overlaps = true
+		print("FUNC hud layout ", int(vp.x), "x", int(vp.y), ": overlaps=", overlaps,
+			" htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"])
+	# Live feed: after a second of play the view must hold the rock's
+	# position, all 9 debris rocks for the minimap, and finite angles.
+	# The rock is still easing off its burn-test drift here and the
+	# HUD refreshes at 10 Hz, so the tracked position may lag the
+	# rock's true position by up to ~0.2 m — tolerance 0.3.
+	await _wait_phys(1.0)
+	var dp: Array = view.get("debris_pos")
+	var az := float(view.get("_azimuth"))
+	var el := float(view.get("_elevation"))
+	print("FUNC hud live: debris_on_map=", dp.size(),
+		" azimuth=", snappedf(az, 0.01), " elevation=", snappedf(el, 0.01),
+		" finite=", is_finite(az) and is_finite(el),
+		" rock_tracked=", (view.get("rock_pos") as Vector3).distance_to(_asteroid.global_position) < 0.3)
+	# The label column (variable height) must stay clear of the drawn
+	# meter bars — asserted with a real 2-line status message (the
+	# asteroid's own seed_moss reply), not just the 1-line default.
+	hud.call("set_status", "コケはもう送り込み済みだ。空気が増えるのを待とう。")
+	for i in 3:
+		await get_tree().process_frame
+	var root_box = hud.get("_root_box")
+	var meters_top: float = (view.call("layout_rects", Vector2(1280, 720))["meters"] as Rect2).position.y
+	print("FUNC hud status block: bottom=", snappedf(root_box.position.y + root_box.size.y, 0.01),
+		" meters_top=", meters_top,
+		" clear=", root_box.position.y + root_box.size.y <= meters_top)
+	var help_label = hud.get("_help_label")
+	var vp_now := get_viewport().get_visible_rect().size
+	if vp_now.x < 200.0:
+		# Headless runs use a 64x64 dummy window; the fit math is
+		# verified visually in the portrait screenshot instead.
+		print("FUNC hud help: skipped (dummy headless viewport ", vp_now, ")")
+	else:
+		var hr := Rect2(help_label.position, help_label.size)
+		print("FUNC hud help: rect=", hr, " viewport=", vp_now,
+			" within=", hr.position.x >= 0.0 and hr.position.y >= 0.0
+				and hr.end.x <= vp_now.x + 1.0 and hr.end.y <= vp_now.y + 1.0)

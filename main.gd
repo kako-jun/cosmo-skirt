@@ -39,6 +39,7 @@ func _ready() -> void:
 
 	_hud = HudScript.new()
 	add_child(_hud)
+	_hud.call("bind", _player, _asteroid)
 
 	print("Cosmo Skirt: main scene ready")
 

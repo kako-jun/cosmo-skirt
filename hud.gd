@@ -1,38 +1,66 @@
 extends CanvasLayer
-## Cosmo Skirt — Phase 1 HUD: ecosystem meters, mode readout, status line,
-## and a controls cheat-sheet. Plain labels on purpose for the prototype.
+## Cosmo Skirt — HUD (Issue #3): always displayed, intuitive, and the
+## layout roles never change between landscape and portrait:
+##   top edge    = horizontal direction tape (inner / outer / along-hem)
+##   right edge  = vertical direction tape, centred, clear of the
+##                 bottom-right operation area
+##   left edge   = status: title, mode, message, air / gas meters
+##   bottom-left = minimap (inner side up)
+## The tapes / minimap / meter bars are custom-drawn by hud_view.gd and
+## refreshed at 10 Hz; the text labels live here. Every control ignores
+## the mouse, so the HUD can never eat game input.
 
-var _air_label: Label
-var _gas_label: Label
+const HudView := preload("res://hud_view.gd")
+
 var _mode_label: Label
 var _status_label: Label
+var _help_label: Label
+var _root_box: VBoxContainer
+var _view: Control
+
+var _player: Node3D
+var _asteroid: Node3D
+var _refresh_acc := 0.0
 
 
 func _ready() -> void:
+	_view = HudView.new()
+	_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_view)
+
 	var root := VBoxContainer.new()
-	root.position = Vector2(16, 12)
-	root.add_theme_constant_override("separation", 4)
+	root.position = Vector2(16, 46)
+	root.add_theme_constant_override("separation", 3)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	_root_box = root
 
 	var title := Label.new()
-	title.text = "Cosmo Skirt — Phase 1"
+	title.text = "Cosmo Skirt"
 	title.add_theme_font_size_override("font_size", 22)
 	root.add_child(title)
 
-	_air_label = _make_label(root, 18)
-	_gas_label = _make_label(root, 18)
 	_mode_label = _make_label(root, 16)
-	_status_label = _make_label(root, 16)
+	_status_label = _make_label(root, 15)
+	_status_label.custom_minimum_size = Vector2(290, 0)
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# The meter bars are drawn at a fixed y (hud_view layout), so the
+	# status block's height is capped structurally: at most 2 lines.
+	_status_label.max_lines_visible = 2
+	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label.text = "岩に近づいて、E でコケを送り込もう。"
 
-	var help := Label.new()
-	help.text = "操作: 左スティック・WASD=移動 / 右スティック・マウス=視点 / Space・C=上昇・下降（地面では Space=ジャンプ）\nShift=ダッシュ / Q・右クリック=シフト（狙った点へ瞬間移動、芋ガス5消費） / タッチ: 左半分ドラッグ=移動、右半分ドラッグ=視点、2本指↓スワイプ=その手の道具\nV=一人称・三人称 切替 / E=コケを送る / F=芋を植える（空気30以上） / G=芋ガスで星を動かす（ガス20消費） / Esc=マウス解放"
-	help.add_theme_font_size_override("font_size", 14)
-	var help_pos := Control.new()
-	help_pos.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	help_pos.position = Vector2(16, -64)
-	add_child(help_pos)
-	help_pos.add_child(help)
+	# Cheat-sheet along the bottom, right of the minimap. Its rect is
+	# fitted to the viewport in _layout_help() so the text wraps
+	# inside the screen in portrait too, instead of running off-edge.
+	_help_label = Label.new()
+	_help_label.text = "操作: 左スティック・WASD=移動 / 右スティック・マウス=視点 / Space・C=上昇・下降（地面では Space=ジャンプ）\nShift=ダッシュ / Q・右クリック=シフト（狙った点へ瞬間移動、芋ガス5消費） / タッチ: 左半分ドラッグ=移動、右半分ドラッグ=視点、2本指↓スワイプ=その手の道具\nV=一人称・三人称 切替 / E=コケを送る / F=芋を植える（空気30以上） / G=芋ガスで星を動かす（ガス20消費） / Esc=マウス解放"
+	_help_label.add_theme_font_size_override("font_size", 14)
+	_help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_help_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_help_label)
+	_layout_help()  # Fit it now, not at the first 10 Hz tick.
 
 	set_stats(0.0, 0.0)
 
@@ -40,13 +68,66 @@ func _ready() -> void:
 func _make_label(parent: Control, size: int) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", size)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
 
 
+## Called by main.gd once the world exists.
+func bind(player: Node3D, asteroid: Node3D) -> void:
+	_player = player
+	_asteroid = asteroid
+
+
+## Fit the cheat-sheet to the space right of the minimap: measure the
+## wrapped height at the available width and anchor it to the bottom.
+func _layout_help() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var w := maxf(vp.x - 178.0 - 16.0, 120.0)
+	var font := _help_label.get_theme_font("font")
+	var h := font.get_multiline_string_size(_help_label.text,
+		HORIZONTAL_ALIGNMENT_LEFT, w, 14).y + 2.0
+	_help_label.position = Vector2(178, vp.y - 10.0 - h)
+	_help_label.size = Vector2(w, h)
+
+
+func _process(delta: float) -> void:
+	_refresh_acc += delta
+	if _refresh_acc < 0.1:
+		return
+	_refresh_acc = 0.0
+	_layout_help()
+	if _player != null and is_instance_valid(_player):
+		var cam := _player.get("_cam") as Camera3D
+		if cam != null:
+			_view.call("set_view", -cam.global_basis.z)
+		_view.set("player_pos", _player.global_position)
+	if _asteroid != null and is_instance_valid(_asteroid):
+		_view.set("rock_pos", _asteroid.global_position)
+		_view.set("rock_gravity_r", float(_asteroid.get("gravity_outer")))
+		_view.set("debris_pos", _gather_debris())
+	_view.queue_redraw()
+
+
+func _gather_debris() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var field := _asteroid.get("_debris_field") as Node3D
+	if field == null:
+		return out
+	for ch in field.get_children():
+		var mmi := ch as MultiMeshInstance3D
+		if mmi == null or mmi.multimesh == null:
+			continue
+		var mm := mmi.multimesh
+		var gt := field.global_transform
+		for i in mm.instance_count:
+			out.append(gt * mm.get_instance_transform(i).origin)
+	return out
+
+
 func set_stats(air: float, gas: float) -> void:
-	_air_label.text = "空気: %.0f / 100" % air
-	_gas_label.text = "芋ガス: %.0f / 100" % gas
+	_view.set("air", air)
+	_view.set("gas", gas)
 
 
 func set_mode(text: String) -> void:
