@@ -29,6 +29,7 @@ var gas := 0.0
 
 var _azimuth := 0.0  # Smoothed, degrees (see header for the frame).
 var _elevation := 0.0  # Smoothed, degrees above the hem plane.
+var _primed := false  # First set_view snaps instead of gliding in.
 
 # Muted cosmic palette: deep indigo panels, kinari text, cyan for the
 # inner (star) side, a dull vermillion for the outer side.
@@ -57,6 +58,11 @@ static func elevation_of(fwd: Vector3) -> float:
 ## so the tapes glide instead of stepping at the refresh rate.
 func set_view(fwd: Vector3) -> void:
 	view_forward = fwd
+	if not _primed:
+		_primed = true
+		_azimuth = azimuth_of(fwd)
+		_elevation = elevation_of(fwd)
+		return
 	if Vector2(fwd.x, fwd.z).length() > 0.05:
 		_azimuth = _lerp_deg(_azimuth, azimuth_of(fwd), 0.45)
 	_elevation = lerpf(_elevation, elevation_of(fwd), 0.45)
@@ -125,15 +131,12 @@ func _draw_htape(r: Rect2, font: Font) -> void:
 		draw_line(Vector2(x, r.end.y - 2.0), Vector2(x, r.end.y - 2.0 - tick),
 			COL_DIM, 1.0)
 		if major:
-			var label := _cardinal_label(bearing)
 			var col := COL_TEXT
 			if bearing == 0.0:
 				col = COL_INNER
-				label = "内"
 			elif bearing == 180.0:
 				col = COL_OUTER
-				label = "外"
-			_text(font, Vector2(x - 20.0, cy + 4.0), label, 13, col,
+			_text(font, Vector2(x - 20.0, cy + 4.0), _cardinal_label(bearing), 13, col,
 				HORIZONTAL_ALIGNMENT_CENTER, 40.0)
 	# Centre caret: the direction you are actually facing.
 	var caret := PackedVector2Array([
@@ -178,7 +181,8 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	_text(font, Vector2(r.position.x, r.end.y - 4.0), "下", 11, COL_DIM,
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	# Centre caret + the hem-plane (0 deg) line.
+	# Centre caret + the current-elevation index line (aviation-style:
+	# the scale scrolls behind this fixed centre mark).
 	var caret := PackedVector2Array([
 		Vector2(r.end.x - 1.0, cy - 5.0), Vector2(r.end.x - 1.0, cy + 5.0),
 		Vector2(r.end.x - 8.0, cy)])
@@ -207,21 +211,24 @@ func _draw_minimap(r: Rect2, font: Font) -> void:
 		HORIZONTAL_ALIGNMENT_CENTER, 24.0)
 
 	# Home rock: filled disc + its gravity reach as a faint ring.
-	# Map axes: +x = along-hem (+X), +y(down) = outer (+Z).
+	# Map axes: +x = along-hem (+X), +y(down) = outer (+Z). Off-range
+	# markers clamp to the rim (direction only), close enough in that
+	# even the gravity ring stays inside the radar circle.
 	var rock_mp := c + Vector2(rock_pos.x - player_pos.x, rock_pos.z - player_pos.z) * scale
 	var rock_off := rock_mp - c
-	if rock_off.length() > rad - 4.0:
-		rock_mp = c + rock_off.normalized() * (rad - 4.0)
+	var rock_clamp := rad - rock_gravity_r * scale
+	if rock_off.length() > rock_clamp:
+		rock_mp = c + rock_off.normalized() * rock_clamp
 	draw_arc(rock_mp, rock_gravity_r * scale, 0.0, TAU, 40, Color(COL_INNER, 0.30), 1.0)
 	draw_circle(rock_mp, ROCK_DRAW_R * scale, COL_ROCK)
 	draw_arc(rock_mp, ROCK_DRAW_R * scale, 0.0, TAU, 32, COL_TEXT, 1.0)
 
 	# Neighbour rocks (the debris field for now; real neighbours join
-	# with the hem-band expansion, Issue #4).
+	# with the hem-band expansion, Issue #4). Same rim-clamp rule.
 	for p in debris_pos:
 		var rel := Vector2(p.x - player_pos.x, p.z - player_pos.z) * scale
 		if rel.length() > rad - 3.0:
-			continue
+			rel = rel.normalized() * (rad - 3.0)
 		draw_circle(c + rel, 2.2, COL_DEBRIS)
 
 	# Player: a heading wedge at the centre.

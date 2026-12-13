@@ -463,3 +463,21 @@ func _check_hud() -> void:
 		" azimuth=", snappedf(az, 0.01), " elevation=", snappedf(el, 0.01),
 		" finite=", is_finite(az) and is_finite(el),
 		" rock_tracked=", (view.get("rock_pos") as Vector3).distance_to(_asteroid.global_position) < 0.3)
+	# The label column (variable height) must stay clear of the drawn
+	# meter bars, and the cheat-sheet must fit inside the viewport.
+	var root_box = hud.get("_root_box")
+	var meters_top := 146.0
+	print("FUNC hud status block: bottom=", snappedf(root_box.position.y + root_box.size.y, 0.01),
+		" meters_top=", meters_top,
+		" clear=", root_box.position.y + root_box.size.y <= meters_top)
+	var help_label = hud.get("_help_label")
+	var vp_now := get_viewport().get_visible_rect().size
+	if vp_now.x < 200.0:
+		# Headless runs use a 64x64 dummy window; the fit math is
+		# verified visually in the portrait screenshot instead.
+		print("FUNC hud help: skipped (dummy headless viewport ", vp_now, ")")
+	else:
+		var hr := Rect2(help_label.position, help_label.size)
+		print("FUNC hud help: rect=", hr, " viewport=", vp_now,
+			" within=", hr.position.x >= 0.0 and hr.position.y >= 0.0
+				and hr.end.x <= vp_now.x + 1.0 and hr.end.y <= vp_now.y + 1.0)
