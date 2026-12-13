@@ -15,11 +15,78 @@ const RADIUS := 9.0        # Cloud radius around the player (m).
 const LIFETIME := 7.0      # Also the blink cycle length (s).
 
 var motes: GPUParticles3D
+var _burst: GPUParticles3D
 
 
 func _ready() -> void:
 	motes = _build_motes()
 	add_child(motes)
+	_burst = _build_burst()
+	add_child(_burst)
+
+
+## Shift reaction (Issue #1): when the player hooks the 宇虫 field
+## and shifts, the motes along the path flare up. A single one-shot
+## burst, world-anchored (top-level + non-local coords, so it does
+## not follow the player cloud), its emission sphere stretched over
+## the travelled segment. One extra draw call, only while it lives.
+func react_shift(a: Vector3, b: Vector3) -> void:
+	if _burst == null:
+		return
+	_burst.global_position = (a + b) * 0.5
+	var pm := _burst.process_material as ParticleProcessMaterial
+	pm.emission_sphere_radius = clampf(a.distance_to(b) * 0.5, 1.0, 6.0)
+	_burst.restart()
+
+
+func _build_burst() -> GPUParticles3D:
+	var tex := _glow_texture()
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 3.0  # Set per shift in react_shift().
+	pm.spread = 180.0
+	pm.initial_velocity_min = 0.8
+	pm.initial_velocity_max = 2.2
+	pm.gravity = Vector3.ZERO
+	pm.damping_min = 1.2
+	pm.damping_max = 1.8
+	pm.scale_min = 0.8
+	pm.scale_max = 1.6
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+	grad.colors = PackedColorArray([
+		Color(1, 1, 1, 1.0), Color(1, 1, 1, 0.7), Color(1, 1, 1, 0.0)])
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = grad
+	ramp.width = 64
+	pm.color_ramp = ramp
+	pm.color = Color(0.55, 0.95, 1.0)
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = tex
+	mat.albedo_color = Color(0.7, 1.0, 1.0, 0.95)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.16, 0.16)
+	quad.material = mat
+
+	var p := GPUParticles3D.new()
+	p.name = "UchumushiBurst"
+	p.amount = 48
+	p.lifetime = 0.7
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.local_coords = false
+	p.top_level = true
+	p.process_material = pm
+	p.draw_pass_1 = quad
+	p.visibility_aabb = AABB(Vector3(-16, -16, -16), Vector3(32, 32, 32))
+	p.emitting = false
+	return p
 
 
 func _glow_texture() -> ImageTexture:

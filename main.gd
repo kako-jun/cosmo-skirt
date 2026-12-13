@@ -34,6 +34,8 @@ func _ready() -> void:
 	_uchumushi = UchumushiScript.new()
 	_uchumushi.position = _player.position
 	add_child(_uchumushi)
+	_player.set("uchumushi", _uchumushi)
+	_player.connect("tool_used", _on_tool_used)
 
 	_hud = HudScript.new()
 	add_child(_hud)
@@ -80,8 +82,15 @@ func _process(_delta: float) -> void:
 	# cloud must not swirl when the view turns).
 	_uchumushi.global_position = _player.global_position
 	_hud.call("set_stats", _asteroid.get("air"), _asteroid.get("gas"))
-	var mode := "状態: 重力圏内（岩の表面を歩ける）" if _player.get("in_gravity") else "状態: 漂い中（無重力）"
+	var mode := "状態: 地面モード（透明な地面を歩行中）" if _player.get("in_gravity") else "状態: 漂い中（無重力）"
 	_hud.call("set_mode", mode)
+
+
+## Tool stub (Issue #1): the two-finger swipe fired a hand's tool.
+## Real tools arrive with Issue #9; for now just report it.
+func _on_tool_used(hand: String) -> void:
+	var label := "右手" if hand == "right" else "左手"
+	_hud.call("set_status", label + "の道具を使った（仮）— 道具の中身は Issue #9 で実装")
 
 
 func _unhandled_input(event: InputEvent) -> void:
