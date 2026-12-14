@@ -1,0 +1,71 @@
+name: Deploy to Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GODOT_VERSION: "4.8-stable"
+      GODOT_TEMPLATES_DIR: "$HOME/.local/share/godot/export_templates/4.8.stable"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        run: |
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot-bin
+          echo "/tmp/godot-bin" >> "$GITHUB_PATH"
+
+      - name: Install export templates
+        run: |
+          curl -fsSL -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p /tmp/tpz && unzip -q /tmp/templates.tpz -d /tmp/tpz
+          mkdir -p "$GODOT_TEMPLATES_DIR"
+          cp -r /tmp/tpz/templates/* "$GODOT_TEMPLATES_DIR/"
+
+      - name: Import project
+        run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --import
+
+      - name: Export Web build
+        run: |
+          mkdir -p build/web
+          Godot_v${GODOT_VERSION}_linux.x86_64 --headless --export-release "Web" build/web/index.html
+
+      # index.wasm (~30.5MiB) exceeds the Cloudflare Pages 25MiB per-file
+      # limit, so gzip it in place (~9.1MiB) and declare the encoding via
+      # _headers; the browser decompresses it transparently.
+      - name: Compress wasm under the Pages 25MiB file limit
+        run: |
+          gzip -9 -f build/web/index.wasm
+          mv build/web/index.wasm.gz build/web/index.wasm
+          printf '/index.wasm\n  Content-Type: application/wasm\n  Content-Encoding: gzip\n' \
+            > build/web/_headers
+          # Fail loudly if anything still exceeds the Pages per-file limit.
+          oversized=$(find build/web -type f -size +25M -print)
+          if [ -n "$oversized" ]; then
+            echo "Files over the Cloudflare Pages 25MiB limit:"
+            echo "$oversized"
+            exit 1
+          fi
+          ls -lh build/web
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Account ID is a public identifier, not a credential.
+          accountId: "2382302b68c88c87f1cfe936739eb574"
+          command: pages deploy build/web --project-name cosmo-skirt --branch main
