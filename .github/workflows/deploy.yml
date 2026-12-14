@@ -16,7 +16,6 @@ jobs:
       contents: read
     env:
       GODOT_VERSION: "4.8-stable"
-      GODOT_TEMPLATES_DIR: "$HOME/.local/share/godot/export_templates/4.8.stable"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,8 +32,9 @@ jobs:
           curl -fsSL -o /tmp/templates.tpz \
             "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
           mkdir -p /tmp/tpz && unzip -q /tmp/templates.tpz -d /tmp/tpz
-          mkdir -p "$GODOT_TEMPLATES_DIR"
-          cp -r /tmp/tpz/templates/* "$GODOT_TEMPLATES_DIR/"
+          dest="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$dest"
+          cp -r /tmp/tpz/templates/* "$dest/"
 
       - name: Import project
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --import
