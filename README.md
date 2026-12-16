@@ -99,7 +99,7 @@ The main scene is built from code in `main.gd`. What is in it:
 
 | Input | Action |
 |---|---|
-| Mouse | Look (click to capture, Esc to release) |
+| Mouse | Look (click to capture, Esc to release); gear icon (top-right) = settings popup |
 | W A S D / left stick | Move (drift in zero-G / walk on the transparent ground) |
 | Right stick | Look |
 | Space / C / pad A / B | Rise / sink in zero-G; Space (or A) jumps on the rock |
@@ -122,9 +122,21 @@ The main scene is built from code in `main.gd`. What is in it:
 
 Note: the build uses the single-threaded web template, so it does not require cross-origin isolation headers, but it does need to be served over HTTP(S) (or localhost) rather than opened as a `file://` page.
 
-### Quality tiers (`?quality=`)
+### Performance: one configuration (no quality settings)
 
-`quality.gd` picks a tier at startup (Issue #28). **high** is the original look and the desktop default. **low** renders the 3D scene at 0.6x resolution (`LOW_3D_SCALE`; the HUD stays native) and is chosen automatically on phones/tablets (`web_android` / `web_ios` feature, or a coarse primary pointer). Force one with `?quality=low` or `?quality=high` in the page URL. The sky radiance cubemap is set to its smallest size on every tier: the sky shader uses `TIME`, so Godot re-rendered a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, only default roughness-1.0 materials, no reflections used), and the change is invisible.
+There are no quality tiers and no `?quality=` parameter (Issue #30; this replaces the tiers of Issue #28). Every device, PC or phone, runs the fastest configuration, set in `main.gd`:
+
+- the 3D view renders at **0.6x resolution** (`SCALE_3D`; the HUD and the settings UI stay at native resolution);
+- the sky's radiance cubemap is the smallest size (`SKY_RADIANCE_SIZE`, 32): the sky shader uses `TIME`, so Godot re-rendered a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, only roughness-1.0 materials, no reflections used), and the change is invisible;
+- anything else that was measured to cost frame time without a visible change is applied unconditionally (see the Issue #30 comments for the measurements).
+
+### Settings (gear icon, top-right)
+
+A gear icon is always shown in the top-right corner (clear of the HUD). Pressing it opens a popup over the running game — no scene change. It holds two toggles, **camera up/down invert** and **camera left/right invert**, and a close button (clicking the dimmed area or pressing Esc also closes it). The inversions apply to every look input: mouse look, the touch right-half drag, and the right stick.
+
+- While the popup is open the game ignores look, move and key input, and on PC the pointer is released so the popup can be clicked. Closing it does not re-capture the pointer: click the game view to resume, as after Esc. (While the pointer is captured, press Esc first, then click the gear.)
+- Touch: taps on the gear and the popup never reach the look/move zones.
+- Settings are saved immediately: browser `localStorage` (`cosmo-skirt.settings`) on the Web, `user://settings.cfg` elsewhere (`settings.gd`; UI in `settings_ui.gd`).
 
 ## Local Godot
 

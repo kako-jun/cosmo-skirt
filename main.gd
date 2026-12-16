@@ -13,7 +13,17 @@ const PlayerScript := preload("res://player.gd")
 const HudScript := preload("res://hud.gd")
 const UchumushiScript := preload("res://uchumushi.gd")
 const SkyShader := preload("res://sky.gdshader")
-const Quality := preload("res://quality.gd")
+const Settings := preload("res://settings.gd")
+const SettingsUiScript := preload("res://settings_ui.gd")
+
+## One configuration, fastest possible, on every device (Issue #30): the 3D
+## view renders at 0.6x resolution (the HUD / UI stay native), and the sky's
+## radiance cubemap is the smallest size. The sky shader uses TIME, so Godot
+## re-renders that cubemap every frame, but nothing reads it (flat ambient
+## colour, the toon/visor shaders do not reflect), so shrinking it costs no
+## visible change.
+const SCALE_3D := 0.6
+const SKY_RADIANCE_SIZE := Sky.RADIANCE_SIZE_32
 
 var _asteroid: Node3D
 var _player: CharacterBody3D
@@ -22,7 +32,7 @@ var _uchumushi: Node3D
 
 
 func _ready() -> void:
-	Quality.apply(get_viewport())
+	get_viewport().scaling_3d_scale = SCALE_3D
 	_build_environment()
 	_asteroid = AsteroidScript.new()
 	add_child(_asteroid)
@@ -43,6 +53,9 @@ func _ready() -> void:
 	add_child(_hud)
 	_hud.call("bind", _player, _asteroid)
 
+	# Settings gear + popup (above the HUD; owns input while open).
+	add_child(SettingsUiScript.new())
+
 	print("Cosmo Skirt: main scene ready")
 
 
@@ -54,8 +67,11 @@ func _build_environment() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SkyShader
 	sky.sky_material = mat
-	sky.radiance_size = Quality.SKY_RADIANCE_SIZE
+	sky.radiance_size = SKY_RADIANCE_SIZE
 	env.sky = sky
+	# Nothing reads the sky reflection (see SKY_RADIANCE_SIZE), so do not
+	# sample/maintain it at all.
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.32, 0.40, 0.62)
 	env.ambient_light_energy = 0.55
@@ -98,6 +114,8 @@ func _on_tool_used(hand: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if Settings.ui_open:
+		return
 	if event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:

@@ -247,6 +247,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+const Settings := preload("res://settings.gd")
 const ToonShader := preload("res://toon.gdshader")
 const VisorShader := preload("res://visor.gdshader")
 const FACE_CENTER := Vector3(0, 0.475, -0.13)
@@ -1605,14 +1606,19 @@ func _animate(delta: float) -> void:
 
 	# Tennyo robe (Phase 2.1): furisode sleeve pendulums and the
 	# hagoromo ribbon strips follow the body's motion.
-	_update_sleeves(delta)
-	_update_hagoromo(delta)
-	# Collar cloth (this pass): the kimono front's cream band ripples
-	# gently on the chest, in the same cloth language.
-	_update_front_ribbons(delta)
+	# (Skipped while the body is hidden in FPS: they rebuild meshes every
+	# frame and nothing can see them.)
+	if _body.visible:
+		_update_sleeves(delta)
+		_update_hagoromo(delta)
+		# Collar cloth (this pass): the kimono front's cream band ripples
+		# gently on the chest, in the same cloth language.
+		_update_front_ribbons(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if Settings.ui_open:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		_apply_look(mm.relative.x, mm.relative.y)
@@ -1651,6 +1657,12 @@ func _unhandled_input(event: InputEvent) -> void:
 ## fingers swiping downward on a half fire that hand's tool. The
 ## split is by viewport fraction, so portrait works identically.
 func _input(event: InputEvent) -> void:
+	if Settings.ui_open:
+		# The settings popup owns input: drop any in-flight touch gesture.
+		_touches.clear()
+		_touch_move_id = -1
+		_touch_move = Vector2.ZERO
+		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		var half := "left" if t.position.x < get_viewport().get_visible_rect().size.x * 0.5 else "right"
@@ -1745,6 +1757,11 @@ func set_input_override(v: Vector3, on: bool) -> void:
 
 
 func _apply_look(dx: float, dy: float) -> void:
+	if Settings.ui_open:
+		return
+	var inv := Settings.look_sign()
+	dx *= inv.x
+	dy *= inv.y
 	var sens := 0.0025
 	if _facet_active:
 		# Ground mode: look is pure yaw/pitch inside the facet frame —
@@ -1976,6 +1993,8 @@ func _update_streaks(delta: float) -> void:
 func _input_dir() -> Vector3:
 	if _input_override_on:
 		return _input_override
+	if Settings.ui_open:
+		return Vector3.ZERO
 	var v := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_A):
 		v.x -= 1.0
@@ -2106,7 +2125,8 @@ func _step_gravity(wish: Vector3, delta: float) -> void:
 		v_tan = v_tan.lerp(wish_tan * SPEED_WALK, 1.0 - exp(-10.0 * delta))
 
 	if is_on_floor():
-		if Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+		if not Settings.ui_open and (Input.is_physical_key_pressed(KEY_SPACE) \
+				or Input.is_joy_button_pressed(0, JOY_BUTTON_A)):
 			v_up = JUMP_SPEED
 		else:
 			v_up = -0.5  # Stay stuck to the surface.

@@ -81,7 +81,7 @@ float vnoise(vec3 p) {
 float fbm(vec3 p) {
 	float v = 0.0;
 	float a = 0.5;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 3; i++) {
 		v += a * vnoise(p);
 		p = p * 2.13 + vec3(7.7);
 		a *= 0.5;
@@ -92,7 +92,7 @@ float fbm(vec3 p) {
 float fbm3(vec3 p) {
 	float v = 0.0;
 	float a = 0.5;
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 2; i++) {
 		v += a * vnoise(p);
 		p = p * 2.13 + vec3(7.7);
 		a *= 0.5;
@@ -440,7 +440,13 @@ void sky() {
 	float wash = nebula_field(sky_drift(d, t), vec3(9.1, 4.4, 2.2));
 	vec3 base_inner = mix(vec3(0.014, 0.024, 0.070), vec3(0.040, 0.066, 0.155), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
 	base_inner += mix(vec3(0.05, 0.06, 0.16), vec3(0.14, 0.06, 0.22), wash) * smoothstep(0.45, 0.9, wash) * 0.5;
-	vec3 inner_col = base_inner + starfield(d, t);
+	// Each hemisphere is only evaluated where it is visible (the other one
+	// is multiplied by 0 by the final mix), instead of both everywhere.
+	float edge = smoothstep(-0.02, 0.02, innerness);
+	vec3 inner_col = vec3(0.0);
+	if (edge > 0.0) {
+		inner_col = base_inner + starfield(d, t);
+	}
 
 	// Outer: near-black, plus the mirror-echo of the inner sky
 	// (vertically flipped, dimmed, slowly wavering — events echo too).
@@ -448,8 +454,10 @@ void sky() {
 	md.y = -md.y;
 	md.x += sin(TIME * 0.15 + d.y * 14.0) * 0.012;
 	md.z += cos(TIME * 0.11 + d.x * 12.0) * 0.012;
-	vec3 outer_col = vec3(0.001, 0.0015, 0.005) + (base_inner * 0.4 + starfield(normalize(md), t)) * 0.15;
+	vec3 outer_col = vec3(0.001, 0.0015, 0.005);
+	if (edge < 1.0) {
+		outer_col += (base_inner * 0.4 + starfield(normalize(md), t)) * 0.15;
+	}
 
-	float edge = smoothstep(-0.02, 0.02, innerness);
 	COLOR = mix(outer_col, inner_col, edge);
 }
