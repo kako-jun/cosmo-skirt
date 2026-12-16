@@ -122,6 +122,10 @@ The main scene is built from code in `main.gd`. What is in it:
 
 Note: the build uses the single-threaded web template, so it does not require cross-origin isolation headers, but it does need to be served over HTTP(S) (or localhost) rather than opened as a `file://` page.
 
+### Quality tiers (`?quality=`)
+
+`quality.gd` picks a tier at startup (Issue #28). **high** is the original look and the desktop default. **low** renders the 3D scene at 0.6x resolution (`LOW_3D_SCALE`; the HUD stays native) and is chosen automatically on phones/tablets (`web_android` / `web_ios` feature, or a coarse primary pointer). Force one with `?quality=low` or `?quality=high` in the page URL. The sky radiance cubemap is set to its smallest size on every tier: the sky shader uses `TIME`, so Godot re-rendered a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, no reflective materials), and the change is invisible.
+
 ## Local Godot
 
 - Binary: `~/workspace/tools/godot/godot` (symlink to `Godot_v4.8-stable_linux.x86_64`, Godot 4.8 stable, official build `6b1d9928d`)

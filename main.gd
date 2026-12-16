@@ -13,6 +13,7 @@ const PlayerScript := preload("res://player.gd")
 const HudScript := preload("res://hud.gd")
 const UchumushiScript := preload("res://uchumushi.gd")
 const SkyShader := preload("res://sky.gdshader")
+const Quality := preload("res://quality.gd")
 
 var _asteroid: Node3D
 var _player: CharacterBody3D
@@ -21,6 +22,7 @@ var _uchumushi: Node3D
 
 
 func _ready() -> void:
+	Quality.apply(get_viewport())
 	_build_environment()
 	_asteroid = AsteroidScript.new()
 	add_child(_asteroid)
@@ -52,6 +54,7 @@ func _build_environment() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SkyShader
 	sky.sky_material = mat
+	sky.radiance_size = Quality.SKY_RADIANCE_SIZE
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.32, 0.40, 0.62)
