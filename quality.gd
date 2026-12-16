@@ -40,9 +40,8 @@ static func is_low() -> bool:
 	return JavaScriptBridge.eval(COARSE_POINTER_JS) == true
 
 
-static func apply(viewport: Viewport) -> bool:
+static func apply(viewport: Viewport) -> void:
 	var low := is_low()
 	if low:
 		viewport.scaling_3d_scale = LOW_3D_SCALE
 	print("Cosmo Skirt: quality ", "low" if low else "high")
-	return low

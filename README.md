@@ -124,7 +124,7 @@ Note: the build uses the single-threaded web template, so it does not require cr
 
 ### Quality tiers (`?quality=`)
 
-`quality.gd` picks a tier at startup (Issue #28). **high** is the original look and the desktop default. **low** renders the 3D scene at 0.6x resolution (`LOW_3D_SCALE`; the HUD stays native) and is chosen automatically on phones/tablets (`web_android` / `web_ios` feature, or a coarse primary pointer). Force one with `?quality=low` or `?quality=high` in the page URL. The sky radiance cubemap is set to its smallest size on every tier: the sky shader uses `TIME`, so Godot re-rendered a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, no reflective materials), and the change is invisible.
+`quality.gd` picks a tier at startup (Issue #28). **high** is the original look and the desktop default. **low** renders the 3D scene at 0.6x resolution (`LOW_3D_SCALE`; the HUD stays native) and is chosen automatically on phones/tablets (`web_android` / `web_ios` feature, or a coarse primary pointer). Force one with `?quality=low` or `?quality=high` in the page URL. The sky radiance cubemap is set to its smallest size on every tier: the sky shader uses `TIME`, so Godot re-rendered a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, only default roughness-1.0 materials, no reflections used), and the change is invisible.
 
 ## Local Godot
 
