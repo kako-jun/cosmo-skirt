@@ -1,0 +1,231 @@
+extends CanvasLayer
+## Cosmo Skirt — settings gear + popup (Issue #30).
+##
+## A gear icon sits permanently in the top-right corner (clear of the HUD:
+## the direction tape is centred, the vertical tape is mid-right). Pressing
+## it opens a popup right on top of the running game — no scene change, the
+## 3D keeps running behind it. The popup holds the camera-inversion toggles
+## and a close button. While it is open Settings.ui_open is true and
+## player.gd / main.gd ignore look, move and key input; on PC the pointer is
+## released so the popup can be clicked, and closing it does NOT re-capture
+## the pointer (click the game view to resume, as after Esc).
+##
+## Touch: player.gd's own touch zones read raw touch events, so this layer
+## claims touches that start on the gear or while the popup is open
+## (_input runs before the player's, set_input_as_handled stops them), and
+## replays them as mouse clicks, because the project turns touch->mouse
+## emulation off.
+
+const Settings := preload("res://settings.gd")
+
+const GEAR_SIZE := 44.0
+const GEAR_MARGIN := 10.0
+const GEAR_TOP := 6.0
+
+const COL_PANEL := Color(0.03, 0.05, 0.11, 0.97)
+const COL_EDGE := Color(0.55, 0.65, 0.88, 0.55)
+const COL_TEXT := Color(0.88, 0.90, 0.96, 0.95)
+const COL_GEAR_BG := Color(0.03, 0.05, 0.11, 0.58)
+
+var _gear: Control
+var _overlay: Control
+var _panel: PanelContainer
+var _chk_y: CheckButton
+var _chk_x: CheckButton
+var _touch_ids: Dictionary = {}  # Touch indices claimed by this layer.
+
+
+func _ready() -> void:
+	layer = 5
+	Settings.load_settings()
+
+	_gear = Control.new()
+	_gear.size = Vector2(GEAR_SIZE, GEAR_SIZE)
+	_gear.mouse_filter = Control.MOUSE_FILTER_STOP
+	_gear.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_gear.draw.connect(_draw_gear)
+	_gear.gui_input.connect(_on_gear_input)
+	add_child(_gear)
+
+	_overlay = Control.new()
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_overlay.visible = false
+	_overlay.gui_input.connect(_on_overlay_input)
+	add_child(_overlay)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.0, 0.0, 0.02, 0.35)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(center)
+
+	_panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = COL_PANEL
+	sb.border_color = COL_EDGE
+	sb.set_border_width_all(1)
+	sb.set_content_margin_all(18)
+	_panel.add_theme_stylebox_override("panel", sb)
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	center.add_child(_panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.custom_minimum_size = Vector2(250, 0)
+	_panel.add_child(box)
+
+	var title := Label.new()
+	title.text = "設定"
+	title.add_theme_font_size_override("font_size", 20)
+	box.add_child(title)
+
+	_chk_y = _make_toggle(box, "視点の上下を反転")
+	_chk_y.toggled.connect(_on_invert_y)
+	_chk_x = _make_toggle(box, "視点の左右を反転")
+	_chk_x.toggled.connect(_on_invert_x)
+
+	var close := Button.new()
+	close.text = "閉じる"
+	close.custom_minimum_size = Vector2(0, 44)
+	close.focus_mode = Control.FOCUS_NONE
+	for state in ["normal", "hover", "pressed"]:
+		var bs := StyleBoxFlat.new()
+		bs.bg_color = Color(0.10, 0.14, 0.26, 0.95) if state != "pressed" else Color(0.18, 0.24, 0.42, 0.95)
+		bs.border_color = COL_EDGE
+		bs.set_border_width_all(1)
+		close.add_theme_stylebox_override(state, bs)
+	close.pressed.connect(close_popup)
+	box.add_child(close)
+
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+
+
+func _make_toggle(parent: Control, text: String) -> CheckButton:
+	var c := CheckButton.new()
+	c.text = text
+	c.custom_minimum_size = Vector2(0, 44)
+	c.focus_mode = Control.FOCUS_NONE
+	parent.add_child(c)
+	return c
+
+
+func _layout() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	_gear.position = Vector2(vp.x - GEAR_MARGIN - GEAR_SIZE, GEAR_TOP)
+
+
+func _draw_gear() -> void:
+	var r := Rect2(Vector2.ZERO, _gear.size)
+	_gear.draw_rect(r, COL_GEAR_BG)
+	_gear.draw_rect(r, COL_EDGE, false, 1.0)
+	var c := r.get_center()
+	_gear.draw_arc(c, 8.0, 0.0, TAU, 28, COL_TEXT, 3.0, true)
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var dir := Vector2(cos(a), sin(a))
+		_gear.draw_line(c + dir * 8.0, c + dir * 12.5, COL_TEXT, 3.5, true)
+	_gear.draw_circle(c, 3.0, COL_TEXT)
+
+
+func _on_gear_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			open_popup()
+
+
+func _on_overlay_input(event: InputEvent) -> void:
+	# A click on the dimmed area outside the panel closes the popup.
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT \
+				and not _panel.get_global_rect().has_point(mb.position):
+			close_popup()
+
+
+func open_popup() -> void:
+	if Settings.ui_open:
+		return
+	_chk_y.set_pressed_no_signal(Settings.invert_y)
+	_chk_x.set_pressed_no_signal(Settings.invert_x)
+	Settings.ui_open = true
+	_overlay.visible = true
+	# PC: release the pointer lock so the popup can be clicked.
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func close_popup() -> void:
+	if not Settings.ui_open:
+		return
+	Settings.ui_open = false
+	_overlay.visible = false
+	Settings.save_settings()
+
+
+func _on_invert_y(on: bool) -> void:
+	Settings.invert_y = on
+	Settings.save_settings()
+
+
+func _on_invert_x(on: bool) -> void:
+	Settings.invert_x = on
+	Settings.save_settings()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		if Settings.ui_open and k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
+			close_popup()
+			get_viewport().set_input_as_handled()
+		return
+	var pos := Vector2.ZERO
+	var idx := -1
+	var pressed := false
+	var released := false
+	if event is InputEventScreenTouch:
+		var t := event as InputEventScreenTouch
+		pos = t.position
+		idx = t.index
+		pressed = t.pressed
+		released = not t.pressed
+	elif event is InputEventScreenDrag:
+		var d := event as InputEventScreenDrag
+		if _touch_ids.has(d.index):
+			get_viewport().set_input_as_handled()
+		return
+	else:
+		return
+	if pressed:
+		var on_gear := Rect2(_gear.position, _gear.size).has_point(pos)
+		if not (Settings.ui_open or on_gear):
+			return
+		_touch_ids[idx] = true
+		get_viewport().set_input_as_handled()
+		_replay_mouse(pos, true)
+	elif released and _touch_ids.has(idx):
+		_touch_ids.erase(idx)
+		get_viewport().set_input_as_handled()
+		_replay_mouse(pos, false)
+
+
+## Replay a claimed touch as a left mouse click at the same point.
+func _replay_mouse(pos: Vector2, down: bool) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = pos
+	m.global_position = pos
+	Input.parse_input_event(m)
+	var b := InputEventMouseButton.new()
+	b.button_index = MOUSE_BUTTON_LEFT
+	b.pressed = down
+	b.position = pos
+	b.global_position = pos
+	b.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	Input.parse_input_event(b)
