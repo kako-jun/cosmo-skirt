@@ -9,6 +9,7 @@ GODOT_CONFIG.fileSizes (uncompressed sizes) and counts decompressed bytes.
 import sys
 
 SHIM = """<script>
+/* cosmo-skirt wasm gzip shim */
 (function () {
   var origFetch = window.fetch.bind(window);
   function showError() {
@@ -37,10 +38,10 @@ SHIM = """<script>
       });
     }
     return peek().then(function () {
-      var head = first.length ? first[0] : new Uint8Array(0);
-      var b0 = head.length > 0 ? head[0] : first.length > 1 ? first[1][0] : -1;
-      var b1 = head.length > 1 ? head[1] : first.length > 1 ? first[1][1] : -1;
-      var isGzip = b0 === 0x1f && b1 === 0x8b;
+      var head = new Uint8Array(have);
+      var off = 0;
+      first.forEach(function (v) { head.set(v, off); off += v.length; });
+      var isGzip = head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b;
       var replay = new ReadableStream({
         start: function (c) { first.forEach(function (v) { c.enqueue(v); }); },
         pull: function (c) {
@@ -71,14 +72,16 @@ SHIM = """<script>
 
 path = sys.argv[1]
 html = open(path, encoding="utf-8").read()
-if "DecompressionStream" in html:
+if "cosmo-skirt wasm gzip shim" in html:
     sys.exit("shim already present")
 marker = "<head>"
 if marker not in html:
     sys.exit("<head> not found in " + path)
-assert html.count(marker) == 1, "expected exactly one <head>"
+if html.count(marker) != 1:
+    sys.exit("expected exactly one <head>")
 new_html = html.replace(marker, marker + "\n" + SHIM, 1)
-assert new_html.count(SHIM) == 1, "shim must be inserted exactly once"
+if new_html.count(SHIM) != 1:
+    sys.exit("shim must be inserted exactly once")
 html = new_html
 open(path, "w", encoding="utf-8").write(html)
 print("shim injected into", path)
