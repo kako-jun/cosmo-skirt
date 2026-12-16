@@ -2125,7 +2125,8 @@ func _step_gravity(wish: Vector3, delta: float) -> void:
 		v_tan = v_tan.lerp(wish_tan * SPEED_WALK, 1.0 - exp(-10.0 * delta))
 
 	if is_on_floor():
-		if Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+		if not Settings.ui_open and (Input.is_physical_key_pressed(KEY_SPACE) \
+				or Input.is_joy_button_pressed(0, JOY_BUTTON_A)):
 			v_up = JUMP_SPEED
 		else:
 			v_up = -0.5  # Stay stuck to the surface.

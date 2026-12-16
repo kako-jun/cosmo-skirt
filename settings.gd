@@ -23,19 +23,25 @@ static func look_sign() -> Vector2:
 	return Vector2(-1.0 if invert_x else 1.0, -1.0 if invert_y else 1.0)
 
 
+## Only a real bool counts; anything else (e.g. the string "false") is the
+## default, off.
+static func _as_bool(v: Variant) -> bool:
+	return v is bool and v
+
+
 static func load_settings() -> void:
 	if OS.has_feature("web"):
 		var raw = JavaScriptBridge.eval(
 			"(function(){try{return window.localStorage.getItem('%s')||''}catch(e){return ''}})()" % STORAGE_KEY)
 		var parsed = JSON.parse_string(str(raw)) if str(raw) != "" else null
 		if parsed is Dictionary:
-			invert_y = bool(parsed.get("invert_y", false))
-			invert_x = bool(parsed.get("invert_x", false))
+			invert_y = _as_bool(parsed.get("invert_y", false))
+			invert_x = _as_bool(parsed.get("invert_x", false))
 	else:
 		var cfg := ConfigFile.new()
 		if cfg.load(CFG_PATH) == OK:
-			invert_y = bool(cfg.get_value("camera", "invert_y", false))
-			invert_x = bool(cfg.get_value("camera", "invert_x", false))
+			invert_y = _as_bool(cfg.get_value("camera", "invert_y", false))
+			invert_x = _as_bool(cfg.get_value("camera", "invert_x", false))
 
 
 static func save_settings() -> void:

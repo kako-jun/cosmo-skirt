@@ -118,7 +118,27 @@ func _make_toggle(parent: Control, text: String) -> CheckButton:
 
 func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	_gear.position = Vector2(vp.x - GEAR_MARGIN - GEAR_SIZE, GEAR_TOP)
+	var inset := _safe_inset(vp)
+	_gear.position = Vector2(vp.x - inset.z - GEAR_MARGIN - GEAR_SIZE,
+		inset.y + GEAR_TOP)
+
+
+## Insets (left, top, right, bottom) in viewport pixels from the display's
+## safe area (notch, status bar, rounded corners). Falls back to zero when the
+## platform reports nothing usable (Web usually returns an empty/zero rect).
+func _safe_inset(vp: Vector2) -> Vector4:
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	var win := Vector2(DisplayServer.window_get_size())
+	if safe.size.x <= 0.0 or safe.size.y <= 0.0 or win.x <= 0.0 or win.y <= 0.0:
+		return Vector4.ZERO
+	var s := Vector2(vp.x / win.x, vp.y / win.y)
+	var l := maxf(safe.position.x, 0.0) * s.x
+	var t := maxf(safe.position.y, 0.0) * s.y
+	var r := maxf(win.x - safe.end.x, 0.0) * s.x
+	var b := maxf(win.y - safe.end.y, 0.0) * s.y
+	if l + r >= vp.x * 0.5 or t + b >= vp.y * 0.5:
+		return Vector4.ZERO  # Implausible rect: ignore it.
+	return Vector4(l, t, r, b)
 
 
 func _draw_gear() -> void:
