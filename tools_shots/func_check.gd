@@ -489,16 +489,17 @@ func _check_hud() -> void:
 			var in_screen := true
 			for k in ["htape", "vtape", "minimap", "meters", "gear", "text", "band"]:
 				in_screen = in_screen and safe.grow(0.01).encloses(r[k] as Rect2)
-			# Worst case: the Esc item is shown. On a short landscape screen with an
-			# inset only the touch sheet is realistic (a keyboard window has no inset).
+			# Worst case: the Esc item is shown; both input kinds, with and without inset.
 			hv_node.set("esc", true)
 			var help_ok := true
 			var overlaps := false
 			var hit := []
-			for tch in ([true] if (with_inset and vp.x > vp.y and vp.y < 480.0) else [false, true]):
+			var help_by_kind := {}
+			for tch in [false, true]:
 				hv_node.set("touch", tch)
 				var hr2: Rect2 = hv_node.call("layout", vp, inset)
 				r["help"] = hr2
+				help_by_kind[tch] = hr2
 				help_ok = help_ok and safe.grow(0.01).encloses(hr2)
 				for i in keys.size():
 					for j in range(i + 1, keys.size()):
@@ -510,7 +511,7 @@ func _check_hud() -> void:
 			print("FUNC hud layout ", int(vp.x), "x", int(vp.y), " inset=", inset, ": overlaps=", overlaps, " hits=", hit,
 				" band_clear=", not hit.any(func(h): return h.contains("band")),
 				" gear_same=", gear_same, " popup_ok=", popup_ok, " help_in_screen=", help_ok,
-				" blocks_in_screen=", in_screen, " band=", r["band"], " help=", r["help"], " htape=", r["htape"],
+				" blocks_in_screen=", in_screen, " band=", r["band"], " help_keys=", help_by_kind[false], " help_touch=", help_by_kind[true], " htape=", r["htape"],
 				" vtape=", r["vtape"], " minimap=", r["minimap"], " gear=", r["gear"], " meters=", r["meters"], " text=", r["text"])
 	# Live feed: after a second of play the view must hold the rock's
 	# position, all 9 debris rocks for the minimap, and finite angles.
@@ -562,6 +563,7 @@ func _check_hud() -> void:
 		print("FUNC hud msg width: ", pr.replace("\n", " / "), " lines=", pr.split("\n").size(),
 			" widest=", snappedf(widest, 1.0), " fits=", widest <= 250.0 and pr.split("\n").size() <= 2)
 	var box_r := Rect2(root_box.position, root_box.size)
+	var box_measured: Vector2 = root_box.size
 	var HudViewRef = load("res://hud_view.gd")
 	for vp2 in [Vector2(1280, 720), Vector2(720, 1280), Vector2(800, 360),
 			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:
@@ -575,6 +577,25 @@ func _check_hud() -> void:
 				hit.append(k)
 		print("FUNC hud text column ", int(vp2.x), "x", int(vp2.y), ": rect=", box_r,
 			" in_screen_and_within_reserved=", text_in, " clear=", hit.is_empty(), " hits=", hit)
+	# Same, with the measured size of the real column, with and without inset.
+	var meas_ok := true
+	var meas_hits := []
+	for vp3 in [Vector2(1280, 720), Vector2(720, 1280), Vector2(800, 360),
+			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:
+		for ins in [Vector4.ZERO, (Vector4(30, 40, 30, 20) if vp3.x >= 480.0 else Vector4(0, 40, 0, 20))]:
+			var r3: Dictionary = view.call("layout_rects", vp3, ins)
+			var b3 := Rect2((r3["text"] as Rect2).position, box_measured)
+			var sf := Rect2(Vector2(ins.x, ins.y), vp3 - Vector2(ins.x + ins.z, ins.y + ins.w))
+			meas_ok = meas_ok and sf.grow(0.01).encloses(b3)
+			for k in ["htape", "vtape", "minimap", "meters", "gear", "band"]:
+				if b3.intersects(r3[k] as Rect2):
+					meas_hits.append(str(int(vp3.x)) + "x" + str(int(vp3.y)) + ":" + k)
+			for tch in [false, true]:
+				hud.get("_help_view").set("touch", tch)
+				if b3.intersects(hud.get("_help_view").call("layout", vp3, ins) as Rect2):
+					meas_hits.append(str(int(vp3.x)) + "x" + str(int(vp3.y)) + ":help")
+	hud.get("_help_view").set("touch", false)
+	print("FUNC hud text measured: size=", box_measured, " in_safe_area=", meas_ok, " clear=", meas_hits.is_empty(), " hits=", meas_hits)
 	var vp_now := get_viewport().get_visible_rect().size
 	if vp_now.x < 200.0:
 		print("FUNC hud help: skipped (dummy headless viewport ", vp_now, ")")

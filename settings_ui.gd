@@ -35,6 +35,8 @@ var _popup_root: Control
 var _panel: PanelContainer
 var _chk_y: CheckButton
 var _chk_x: CheckButton
+var _inset := Vector4.ZERO  # Safe-area inset the gear was placed with.
+var _inset_acc := 0.0
 var _touch_ids: Dictionary = {}  # Touch indices claimed by this layer.
 
 
@@ -122,9 +124,21 @@ func _make_toggle(parent: Control, text: String) -> CheckButton:
 	return c
 
 
+## The safe area can change without a resize (180 degree rotation swaps the
+## sides; some platforms report it late): re-place when it differs, at 10 Hz.
+func _process(delta: float) -> void:
+	_inset_acc += delta
+	if _inset_acc < 0.1:
+		return
+	_inset_acc = 0.0
+	if HudView.safe_inset(get_viewport().get_visible_rect().size) != _inset:
+		_layout()
+
+
 func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var inset := HudView.safe_inset(vp)
+	_inset = inset
 	_gear.position = gear_rect(inset).position
 	_panel.reset_size()
 	_panel.position = popup_rect(vp, inset, _panel.size).position

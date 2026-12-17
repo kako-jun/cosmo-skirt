@@ -285,7 +285,7 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Minimap (bottom-left, inner side up)
+# Minimap (top-right, inner side up)
 # ---------------------------------------------------------------------------
 
 func _draw_minimap(r: Rect2, font: Font) -> void:

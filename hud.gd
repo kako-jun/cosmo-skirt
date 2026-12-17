@@ -2,10 +2,14 @@ extends CanvasLayer
 ## Cosmo Skirt — HUD (Issue #3): always displayed, intuitive, and the
 ## layout roles never change between landscape and portrait:
 ##   top edge    = horizontal direction tape (inner / outer / along-hem)
-##   right edge  = vertical direction tape, centred, clear of the
-##                 bottom-right operation area
-##   left edge   = status: mode, message (no always-on title, Issue #52); the air / gas meters are a fixed vertical-bar pair at the far left
-##   bottom-left = minimap (inner side up)
+##   right edge  = vertical direction tape, centred, below the minimap and
+##                 above the reserved bottom band
+##   top-left    = settings gear; under it the air / gas meter bars and
+##                 the status text (mode, message; no always-on title,
+##                 Issue #52)
+##   top-right   = minimap (inner side up)
+##   bottom      = a reserved empty band (HudView.HAND_BAND_H) with the
+##                 operation cheat-sheet standing on it
 ## The tapes / minimap / meter bars are custom-drawn by hud_view.gd and
 ## refreshed at 10 Hz; the text labels live here. Every control ignores
 ## the mouse, so the HUD can never eat game input.
@@ -25,6 +29,7 @@ const HelpView := preload("res://help_view.gd")
 var _player: Node3D
 var _asteroid: Node3D
 var _refresh_acc := 0.0
+var _inset := Vector4.ZERO  # Safe-area inset the status text was placed with.
 
 
 func _ready() -> void:
@@ -57,8 +62,8 @@ func _ready() -> void:
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label.text = _phrases("[E]岩に近づいて、コケを送り込もう。")
 
-	# Cheat-sheet (icons + short words, help_view.gd) in the bottom-right
-	# corner. It follows the LAST input kind (touch vs key/mouse), so a
+	# Cheat-sheet (icons + short words, help_view.gd) above the bottom band,
+	# (right-aligned). It follows the LAST input kind (touch vs key/mouse), so a
 	# touch-capable laptop still gets the key list. Start from the device.
 	_touch_ui = DisplayServer.is_touchscreen_available()
 	_help_view = HelpView.new()
@@ -102,7 +107,8 @@ func _make_label(parent: Control, size: int) -> Label:
 ## The status column follows hud_view.layout_rects()["text"].
 func _place_text() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	var text: Rect2 = (_view.call("layout_rects", vp, HudView.safe_inset(vp)) as Dictionary)["text"]
+	_inset = HudView.safe_inset(vp)
+	var text: Rect2 = (_view.call("layout_rects", vp, _inset) as Dictionary)["text"]
 	_root_box.position = text.position
 
 
@@ -123,6 +129,9 @@ func _process(delta: float) -> void:
 	if _refresh_acc < 0.1:
 		return
 	_refresh_acc = 0.0
+	var inset := HudView.safe_inset(get_viewport().get_visible_rect().size)
+	if inset != _inset:
+		_place_text()  # The safe area changed (rotation, late first report).
 	_apply_hint()
 	if _player != null and is_instance_valid(_player):
 		var cam := _player.get("_cam") as Camera3D

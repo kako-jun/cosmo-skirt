@@ -150,21 +150,28 @@ func _row_w(row: Array, font: Font) -> float:
 
 ## The sheet's plan for a viewport: `lr` = (left, right) bound of its strip,
 ## `rows`, and `top`. The strip is the full width inside the safe area; where
-## that would reach the vertical tape (short screens, 2+ rows) the right bound
-## moves left of the tape.
+## that would reach the vertical tape or the meters (short screens, 2+ rows)
+## the bound moves clear of them.
 func _plan(vp: Vector2, inset: Vector4, font: Font) -> Dictionary:
 	var lr := Vector2(inset.x + MARGIN, vp.x - inset.z - MARGIN)
 	var bottom := vp.y - inset.w - HudView.HAND_BAND_H - BAND_GAP
-	var vtape: Rect2 = HudView.layout_rects(vp, inset)["vtape"]
-	for pass_i in 2:
+	var blocks: Dictionary = HudView.layout_rects(vp, inset)
+	var vtape: Rect2 = blocks["vtape"]
+	var meters: Rect2 = blocks["meters"]
+	for pass_i in 3:
 		var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
 		var widest := 0.0
 		for r in rows:
 			widest = maxf(widest, _row_w(r, font))
 		var rect := Rect2(lr.y - widest, bottom - ROW_H * rows.size(), widest, ROW_H * rows.size())
-		if pass_i == 1 or not rect.intersects(vtape):
+		var hit_v := rect.intersects(vtape)
+		var hit_m := rect.grow(MARGIN * 0.5).intersects(meters)
+		if pass_i == 2 or not (hit_v or hit_m):
 			return {"lr": lr, "rows": rows, "top": rect.position.y, "rect": rect}
-		lr.y = vtape.position.x - 10.0
+		if hit_v:
+			lr.y = minf(lr.y, vtape.position.x - 10.0)
+		if hit_m:
+			lr.x = maxf(lr.x, meters.end.x + MARGIN * 0.5)
 	return {}
 
 
