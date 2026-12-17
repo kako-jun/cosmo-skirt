@@ -57,8 +57,15 @@ func _ready() -> void:
 	_shown_esc = esc
 
 
+## What is drawn depends on the touch flag, and on esc only without touch.
+static func _look(t: bool, e: bool) -> int:
+	return 0 if t else (2 if e else 1)
+
+
 func _request_swap() -> void:
-	if not is_inside_tree() or not visible:
+	var same := _look(touch, esc) == _look(_shown_touch, _shown_esc)
+	if not is_inside_tree() or not is_visible_in_tree() \
+			or (same and (_tween == null or not _tween.is_running())):
 		_shown_touch = touch
 		_shown_esc = esc
 		return
@@ -137,9 +144,9 @@ func _avail(vp: Vector2, map: Rect2) -> Vector2:
 	var left := MARGIN
 	var right := vp.x - MARGIN
 	if map.position.x < vp.x * 0.5:
-		left = map.end.x + 12.0
+		left = map.end.x + 24.0
 	else:
-		right = map.position.x - 12.0
+		right = map.position.x - 24.0
 	return Vector2(left, right)
 
 
@@ -207,9 +214,16 @@ func _rrect(r: Rect2, radius: float) -> void:
 
 func _draw_icon(icon: String, c: Vector2, w: float, font: Font) -> void:
 	if icon.begins_with("cap:"):
-		_rrect(Rect2(c.x, c.y - CAP_H * 0.5, w, CAP_H), 4.0)
+		var cap := Rect2(c.x, c.y - CAP_H * 0.5, w, CAP_H)
+		# A faint dark key top keeps the letters readable on a bright scene.
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.0, 0.0, 0.04, 0.5)
+		fill.set_corner_radius_all(4)
+		fill.anti_aliasing = true
+		draw_style_box(fill, cap)
+		_rrect(cap, 4.0)
 		var p := Vector2(c.x, c.y + 4.5)
-		draw_string_outline(font, p, icon.substr(4), HORIZONTAL_ALIGNMENT_CENTER, w, 13, 3, SHADE)
+		draw_string_outline(font, p, icon.substr(4), HORIZONTAL_ALIGNMENT_CENTER, w, 13, 2, SHADE)
 		draw_string(font, p, icon.substr(4), HORIZONTAL_ALIGNMENT_CENTER, w, 13, INK)
 	elif icon == "mouse":
 		_rrect(Rect2(c.x + 1.0, c.y - 10.0, 14.0, 20.0), 6.0)
@@ -223,7 +237,7 @@ func _draw_icon(icon: String, c: Vector2, w: float, font: Font) -> void:
 		var mid := c.x + 15.0
 		if icon != "touch_tool":
 			var hx := r.position.x if icon == "touch_move" else mid
-			draw_rect(Rect2(hx, r.position.y, 14.0, 22.0), Color(INK.r, INK.g, INK.b, 0.7))
+			draw_rect(Rect2(hx, r.position.y, 14.0, 22.0), Color(INK.r, INK.g, INK.b, 0.9))
 		_rrect(r, 3.0)
 		if icon == "touch_tool":
 			draw_circle(Vector2(mid - 3.5, c.y - 6.0), 2.0, INK)
