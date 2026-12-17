@@ -212,10 +212,6 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 		if major:
 			_text_o(font, Vector2(r.position.x + 13.0, y + 4.5), str(int(a)), 13,
 				COL_DIM, HORIZONTAL_ALIGNMENT_LEFT, 22.0)
-	_text_o(font, Vector2(r.position.x, r.position.y + 13.0), "上", 14, COL_DIM,
-		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	_text_o(font, Vector2(r.position.x, r.end.y - 4.0), "下", 14, COL_DIM,
-		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	# Centre caret + the current-elevation index line (aviation-style:
 	# the scale scrolls behind this fixed centre mark).
 	var caret := PackedVector2Array([
@@ -241,10 +237,6 @@ func _draw_minimap(r: Rect2, font: Font) -> void:
 		draw_arc(c, rad * frac, 0.0, TAU, 48, Color(COL_EDGE, 0.55 if frac == 1.0 else 0.30), 1.0)
 	draw_line(c + Vector2(0, -rad), c + Vector2(0, rad), Color(COL_EDGE, 0.22), 1.0)
 	draw_line(c + Vector2(-rad, 0), c + Vector2(rad, 0), Color(COL_EDGE, 0.22), 1.0)
-	_text(font, Vector2(c.x - 12.0, c.y - rad + 13.0), "内", 14, COL_INNER,
-		HORIZONTAL_ALIGNMENT_CENTER, 24.0)
-	_text(font, Vector2(c.x - 12.0, c.y + rad - 3.0), "外", 14, COL_OUTER,
-		HORIZONTAL_ALIGNMENT_CENTER, 24.0)
 
 	# Home rock: filled disc + its gravity reach as a faint ring.
 	# Map axes: +x = along-hem (+X), +y(down) = outer (+Z). Off-range
