@@ -34,7 +34,6 @@ var _primed := false  # First set_view snaps instead of gliding in.
 
 # Muted cosmic palette: deep indigo panels, kinari text, cyan for the
 # inner (star) side, a dull vermillion for the outer side.
-const COL_PANEL := Color(0.03, 0.05, 0.11, 0.58)
 const COL_EDGE := Color(0.55, 0.65, 0.88, 0.45)
 const COL_TEXT := Color(0.88, 0.90, 0.96, 0.95)
 const COL_DIM := Color(0.62, 0.68, 0.82, 0.8)
@@ -108,14 +107,18 @@ func _draw() -> void:
 	_draw_meters(rects["meters"], font)
 
 
-func _panel(r: Rect2) -> void:
-	draw_rect(r, COL_PANEL)
-	draw_rect(r, COL_EDGE, false, 1.0)
-
-
 func _text(font: Font, pos: Vector2, s: String, px: int, col: Color,
 		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER,
 		width: float = -1.0) -> void:
+	draw_string(font, pos, s, align, width, px, col)
+
+
+## Text with a thin dark outline, for the panel-less tapes that sit
+## straight on the 3D view.
+func _text_o(font: Font, pos: Vector2, s: String, px: int, col: Color,
+		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER,
+		width: float = -1.0) -> void:
+	draw_string_outline(font, pos, s, align, width, px, 3, Color(0.0, 0.0, 0.04, 0.7))
 	draw_string(font, pos, s, align, width, px, col)
 
 
@@ -124,7 +127,9 @@ func _text(font: Font, pos: Vector2, s: String, px: int, col: Color,
 # ---------------------------------------------------------------------------
 
 func _draw_htape(r: Rect2, font: Font) -> void:
-	_panel(r)
+	# No box: only the baseline the ticks stand on (bottom edge).
+	draw_line(Vector2(r.position.x, r.end.y - 2.0), Vector2(r.end.x, r.end.y - 2.0),
+		COL_DIM, 1.0)
 	var cx := r.get_center().x
 	var cy := r.get_center().y
 	var ppd := r.size.x / 110.0  # +/-55 degrees visible.
@@ -147,7 +152,7 @@ func _draw_htape(r: Rect2, font: Font) -> void:
 				col = COL_INNER
 			elif bearing == 180.0:
 				col = COL_OUTER
-			_text(font, Vector2(x - 20.0, cy + 4.0), _cardinal_label(bearing), 16, col,
+			_text_o(font, Vector2(x - 20.0, cy + 4.0), _cardinal_label(bearing), 16, col,
 				HORIZONTAL_ALIGNMENT_CENTER, 40.0)
 	# Centre caret: the direction you are actually facing.
 	var caret := PackedVector2Array([
@@ -172,7 +177,9 @@ func _cardinal_label(bearing: float) -> String:
 # ---------------------------------------------------------------------------
 
 func _draw_vtape(r: Rect2, font: Font) -> void:
-	_panel(r)
+	# No box: only the baseline the ticks stand on (left edge).
+	draw_line(Vector2(r.position.x + 2.0, r.position.y), Vector2(r.position.x + 2.0, r.end.y),
+		COL_DIM, 1.0)
 	var cy := r.get_center().y
 	var ppx := r.size.y / 100.0  # +/-50 degrees visible.
 	for step in range(-90, 91, 5):
@@ -186,11 +193,11 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 		draw_line(Vector2(r.position.x + 2.0, y), Vector2(r.position.x + 2.0 + tick, y),
 			COL_DIM, 1.0)
 		if major:
-			_text(font, Vector2(r.position.x + 13.0, y + 4.5), str(int(a)), 13,
+			_text_o(font, Vector2(r.position.x + 13.0, y + 4.5), str(int(a)), 13,
 				COL_DIM, HORIZONTAL_ALIGNMENT_LEFT, 22.0)
-	_text(font, Vector2(r.position.x, r.position.y + 13.0), "上", 14, COL_DIM,
+	_text_o(font, Vector2(r.position.x, r.position.y + 13.0), "上", 14, COL_DIM,
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	_text(font, Vector2(r.position.x, r.end.y - 4.0), "下", 14, COL_DIM,
+	_text_o(font, Vector2(r.position.x, r.end.y - 4.0), "下", 14, COL_DIM,
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	# Centre caret + the current-elevation index line (aviation-style:
 	# the scale scrolls behind this fixed centre mark).
@@ -207,13 +214,14 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 # ---------------------------------------------------------------------------
 
 func _draw_minimap(r: Rect2, font: Font) -> void:
-	_panel(r)
+	# No rectangle: the radar circle itself is the panel (its faint
+	# disc keeps the markers readable over bright sky).
 	var c := r.get_center()
 	var rad := r.size.x * 0.5 - 6.0
 	var scale := rad / MAP_RANGE
 	draw_circle(c, rad, Color(0.02, 0.03, 0.08, 0.45))
 	for frac in [0.333, 0.666, 1.0]:
-		draw_arc(c, rad * frac, 0.0, TAU, 48, Color(COL_EDGE, 0.30), 1.0)
+		draw_arc(c, rad * frac, 0.0, TAU, 48, Color(COL_EDGE, 0.55 if frac == 1.0 else 0.30), 1.0)
 	draw_line(c + Vector2(0, -rad), c + Vector2(0, rad), Color(COL_EDGE, 0.22), 1.0)
 	draw_line(c + Vector2(-rad, 0), c + Vector2(rad, 0), Color(COL_EDGE, 0.22), 1.0)
 	_text(font, Vector2(c.x - 12.0, c.y - rad + 13.0), "内", 14, COL_INNER,
