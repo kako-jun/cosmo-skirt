@@ -45,4 +45,4 @@ Two white rounded-cone ears on top of the helmet, one `ArrayMesh`, one draw call
 
 ## Budget
 
-Avatar about 5,400 triangles at the Phase 1.7 measurement, plus about 500 for the hagoromo/sleeves. See [performance.md](performance.md).
+Avatar about 5,400 triangles as measured 2026-12-13, plus about 500 for the hagoromo/sleeves. See [performance.md](performance.md).
