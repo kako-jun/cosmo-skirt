@@ -474,10 +474,10 @@ func _check_hud() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	var root_box = hud.get("_root_box")
-	var meters_top: float = (view.call("layout_rects", Vector2(1280, 720))["meters"] as Rect2).position.y
-	print("FUNC hud status block: bottom=", snappedf(root_box.position.y + root_box.size.y, 0.01),
-		" meters_top=", meters_top,
-		" clear=", root_box.position.y + root_box.size.y <= meters_top)
+	var meters_r: Rect2 = view.call("layout_rects", Vector2(1280, 720))["meters"]
+	var box_r := Rect2(root_box.position, root_box.size)
+	print("FUNC hud status block: rect=", box_r, " meters=", meters_r,
+		" clear=", not box_r.intersects(meters_r))
 	var help_label = hud.get("_help_label")
 	var vp_now := get_viewport().get_visible_rect().size
 	if vp_now.x < 200.0:

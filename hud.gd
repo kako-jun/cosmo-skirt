@@ -4,7 +4,7 @@ extends CanvasLayer
 ##   top edge    = horizontal direction tape (inner / outer / along-hem)
 ##   right edge  = vertical direction tape, centred, clear of the
 ##                 bottom-right operation area
-##   left edge   = status: title, mode, message, air / gas meters
+##   left edge   = status: mode, message (no always-on title, Issue #52); the air / gas meters are a fixed vertical-bar pair at the far left
 ##   bottom-left = minimap (inner side up)
 ## The tapes / minimap / meter bars are custom-drawn by hud_view.gd and
 ## refreshed at 10 Hz; the text labels live here. Every control ignores
@@ -37,23 +37,20 @@ func _ready() -> void:
 	add_child(_view)
 
 	var root := VBoxContainer.new()
-	root.position = Vector2(16, 46)
+	# Right of the fixed top-left meter bars (hud_view.layout_rects).
+	root.position = Vector2(16.0 + HudView.METER_W + 14.0, 46)
 	root.add_theme_constant_override("separation", 3)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	_root_box = root
 
-	var title := Label.new()
-	title.text = "Cosmo Skirt"
-	title.add_theme_font_size_override("font_size", 26)
-	root.add_child(title)
-
 	_mode_label = _make_label(root, 17)
+	_mode_label.custom_minimum_size = Vector2(250, 0)
+	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label = _make_label(root, 17)
-	_status_label.custom_minimum_size = Vector2(310, 0)
+	_status_label.custom_minimum_size = Vector2(250, 0)
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# The meter bars are drawn at a fixed y (hud_view layout), so the
-	# status block's height is capped structurally: at most 2 lines.
+	# The status block's height is capped structurally: at most 2 lines.
 	_status_label.max_lines_visible = 2
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label.text = "岩に近づいて、E でコケを送り込もう。"
