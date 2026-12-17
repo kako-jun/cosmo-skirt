@@ -1,0 +1,176 @@
+extends Control
+## Cosmo Skirt — operation cheat-sheet (Issue #53): icons and a few short
+## words only, no sentences. Key caps are line-art key tops, the mouse and
+## the touch screen are small line glyphs (1.8 px single-colour strokes with
+## a thin dark under-stroke, no boxes — same style as the meters). Anchored
+## to the bottom-right corner (left of the minimap when that sits in the
+## corner, in compact layout); rows grow upward. The layout is a pure
+## function of the viewport so func_check.gd can assert it never overlaps
+## other HUD parts.
+
+const FONT_PX := 15
+const CAP_H := 22.0
+const ROW_H := 28.0
+const ICON_GAP := 5.0
+const ITEM_GAP := 14.0
+const MARGIN := 16.0
+const BOTTOM := 10.0
+const INK := Color(0.93, 0.95, 1.0, 0.95)
+const SHADE := Color(0.0, 0.0, 0.04, 0.7)
+
+## icon = "cap:<text>" | "mouse" | "touch_move" | "touch_look" | "touch_tool".
+const ITEMS_KEYS := [
+	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上昇"],
+	["cap:Shift", "ダッシュ"], ["cap:Q", "シフト"], ["cap:E", "コケ"],
+	["cap:F", "芋"], ["cap:G", "星"], ["cap:V", "視点切替"],
+]
+const ITEMS_TOUCH := [
+	["touch_move", "移動"], ["touch_look", "視点"], ["touch_tool", "道具"],
+]
+
+var touch := false:
+	set(v):
+		if touch != v:
+			touch = v
+			queue_redraw()
+
+
+func _items() -> Array:
+	return ITEMS_TOUCH if touch else ITEMS_KEYS
+
+
+func _icon_w(icon: String, font: Font) -> float:
+	if icon.begins_with("cap:"):
+		return font.get_string_size(icon.substr(4), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14.0
+	if icon.begins_with("touch_"):
+		return 24.0
+	return 16.0
+
+
+func _item_w(item: Array, font: Font) -> float:
+	return _icon_w(item[0], font) + ICON_GAP \
+		+ font.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x
+
+
+func _rows(width: float, font: Font) -> Array:
+	var rows: Array = []
+	var cur: Array = []
+	var cur_w := 0.0
+	var items := _items()
+	for i in items.size():
+		var w := _item_w(items[i], font)
+		if not cur.is_empty() and cur_w + ITEM_GAP + w > width:
+			rows.append(cur)
+			cur = []
+			cur_w = 0.0
+		cur_w += (ITEM_GAP if not cur.is_empty() else 0.0) + w
+		cur.append(i)
+	if not cur.is_empty():
+		rows.append(cur)
+	return rows
+
+
+func _row_w(row: Array, font: Font) -> float:
+	var w := 0.0
+	var items := _items()
+	for k in row.size():
+		w += _item_w(items[row[k]], font) + (ITEM_GAP if k > 0 else 0.0)
+	return w
+
+
+## x = left bound, y = right bound of the free strip beside the minimap.
+func _avail(vp: Vector2, map: Rect2) -> Vector2:
+	var left := MARGIN
+	var right := vp.x - MARGIN
+	if map.position.x < vp.x * 0.5:
+		left = map.end.x + 12.0
+	else:
+		right = map.position.x - 12.0
+	return Vector2(left, right)
+
+
+## Bounding rect of the sheet for a viewport; `map` is the minimap rect.
+func layout(vp: Vector2, map: Rect2) -> Rect2:
+	var font := get_theme_default_font()
+	var lr := _avail(vp, map)
+	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
+	var widest := 0.0
+	for r in rows:
+		widest = maxf(widest, _row_w(r, font))
+	var h := ROW_H * rows.size()
+	return Rect2(lr.y - widest, vp.y - BOTTOM - h, widest, h)
+
+
+func _draw() -> void:
+	var vp := size
+	if vp.x < 10.0 or vp.y < 10.0:
+		return
+	var font := get_theme_default_font()
+	var map: Rect2 = (get_parent().get("_view").call("layout_rects", vp) as Dictionary)["minimap"]
+	var lr := _avail(vp, map)
+	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
+	var top := vp.y - BOTTOM - ROW_H * rows.size()
+	var items := _items()
+	for ri in rows.size():
+		var row: Array = rows[ri]
+		var x := lr.y - _row_w(row, font)
+		var cy := top + ROW_H * ri + ROW_H * 0.5
+		for idx in row:
+			var item: Array = items[idx]
+			var iw := _icon_w(item[0], font)
+			_draw_icon(item[0], Vector2(x, cy), iw, font)
+			var tx := x + iw + ICON_GAP
+			var base := Vector2(tx, cy + FONT_PX * 0.36)
+			draw_string_outline(font, base, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, 3, SHADE)
+			draw_string(font, base, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, INK)
+			x = tx + font.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x + ITEM_GAP
+
+
+func _line(a: Vector2, b: Vector2) -> void:
+	draw_line(a, b, SHADE, 3.6, true)
+	draw_line(a, b, INK, 1.8, true)
+
+
+func _rrect(r: Rect2, radius: float) -> void:
+	# Rounded outline from lines and arcs (no filled box).
+	var pts := PackedVector2Array()
+	var corners := [
+		[Vector2(r.end.x - radius, r.position.y + radius), -PI * 0.5],
+		[Vector2(r.end.x - radius, r.end.y - radius), 0.0],
+		[Vector2(r.position.x + radius, r.end.y - radius), PI * 0.5],
+		[Vector2(r.position.x + radius, r.position.y + radius), PI],
+	]
+	for c in corners:
+		for k in 5:
+			var a: float = c[1] + (PI * 0.5) * float(k) / 4.0
+			pts.append(c[0] + Vector2(cos(a), sin(a)) * radius)
+	pts.append(pts[0])
+	draw_polyline(pts, SHADE, 3.6, true)
+	draw_polyline(pts, INK, 1.8, true)
+
+
+func _draw_icon(icon: String, c: Vector2, w: float, font: Font) -> void:
+	if icon.begins_with("cap:"):
+		_rrect(Rect2(c.x, c.y - CAP_H * 0.5, w, CAP_H), 4.0)
+		var p := Vector2(c.x, c.y + 4.5)
+		draw_string_outline(font, p, icon.substr(4), HORIZONTAL_ALIGNMENT_CENTER, w, 13, 3, SHADE)
+		draw_string(font, p, icon.substr(4), HORIZONTAL_ALIGNMENT_CENTER, w, 13, INK)
+	elif icon == "mouse":
+		_rrect(Rect2(c.x + 1.0, c.y - 10.0, 14.0, 20.0), 6.0)
+		_line(Vector2(c.x + 8.0, c.y - 10.0), Vector2(c.x + 8.0, c.y - 2.0))
+		_line(Vector2(c.x + 1.0, c.y - 2.0), Vector2(c.x + 15.0, c.y - 2.0))
+	else:
+		# Touch screen glyph: a phone outline with the touched half tinted.
+		var r := Rect2(c.x + 1.0, c.y - 10.0, 22.0, 20.0)
+		var half := Rect2(r.position.x + (0.0 if icon == "touch_move" else 11.0), r.position.y, 11.0, 20.0)
+		draw_rect(half, Color(INK.r, INK.g, INK.b, 0.6))
+		_rrect(r, 3.0)
+		_line(Vector2(c.x + 12.0, c.y - 10.0), Vector2(c.x + 12.0, c.y + 10.0))
+		if icon == "touch_tool":
+			draw_circle(Vector2(c.x + 15.0, c.y - 4.0), 1.8, INK)
+			draw_circle(Vector2(c.x + 20.0, c.y - 4.0), 1.8, INK)
+			_line(Vector2(c.x + 17.5, c.y - 1.0), Vector2(c.x + 17.5, c.y + 7.0))
+			_line(Vector2(c.x + 15.0, c.y + 4.5), Vector2(c.x + 17.5, c.y + 7.0))
+			_line(Vector2(c.x + 20.0, c.y + 4.5), Vector2(c.x + 17.5, c.y + 7.0))
+		else:
+			draw_circle(Vector2(half.get_center().x, c.y), 2.2, INK)

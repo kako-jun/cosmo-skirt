@@ -446,14 +446,23 @@ func _check_hud() -> void:
 		# The settings gear (settings_ui.gd: 52 units, 8 from the right edge,
 		# 6 from the top) is part of the layout too.
 		r["gear"] = Rect2(vp.x - 8.0 - 52.0, 6.0, 52.0, 52.0)
-		var keys := ["htape", "vtape", "minimap", "meters", "gear"]
+		# Operation cheat-sheet (help_view.gd), both input kinds.
+		var hv_node = hud.get("_help_view")
+		var keys := ["htape", "vtape", "minimap", "meters", "gear", "help"]
+		var help_ok := true
 		var overlaps := false
-		for i in keys.size():
-			for j in range(i + 1, keys.size()):
-				if (r[keys[i]] as Rect2).intersects(r[keys[j]] as Rect2):
-					overlaps = true
+		for tch in [false, true]:
+			hv_node.set("touch", tch)
+			var hr2: Rect2 = hv_node.call("layout", vp, r["minimap"])
+			r["help"] = hr2
+			help_ok = help_ok and Rect2(Vector2.ZERO, vp).encloses(hr2)
+			for i in keys.size():
+				for j in range(i + 1, keys.size()):
+					if (r[keys[i]] as Rect2).intersects(r[keys[j]] as Rect2):
+						overlaps = true
+		hv_node.set("touch", false)
 		print("FUNC hud layout ", int(vp.x), "x", int(vp.y), ": overlaps=", overlaps,
-			" htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"])
+			" help_in_screen=", help_ok, " help=", r["help"], " htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"])
 	# Live feed: after a second of play the view must hold the rock's
 	# position, all 9 debris rocks for the minimap, and finite angles.
 	# The rock is still easing off its burn-test drift here and the
@@ -478,14 +487,10 @@ func _check_hud() -> void:
 	print("FUNC hud status block: bottom=", snappedf(root_box.position.y + root_box.size.y, 0.01),
 		" meters_top=", meters_top,
 		" clear=", root_box.position.y + root_box.size.y <= meters_top)
-	var help_label = hud.get("_help_label")
 	var vp_now := get_viewport().get_visible_rect().size
 	if vp_now.x < 200.0:
-		# Headless runs use a 64x64 dummy window; the fit math is
-		# verified visually in the portrait screenshot instead.
 		print("FUNC hud help: skipped (dummy headless viewport ", vp_now, ")")
 	else:
-		var hr := Rect2(help_label.position, help_label.size)
+		var hr: Rect2 = hud.call("help_rect")
 		print("FUNC hud help: rect=", hr, " viewport=", vp_now,
-			" within=", hr.position.x >= 0.0 and hr.position.y >= 0.0
-				and hr.end.x <= vp_now.x + 1.0 and hr.end.y <= vp_now.y + 1.0)
+			" within=", Rect2(Vector2.ZERO, vp_now).grow(1.0).encloses(hr))
