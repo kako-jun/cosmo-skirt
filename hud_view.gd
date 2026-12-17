@@ -18,6 +18,11 @@ extends Control
 const MAP_SIZE := 150.0
 const MAP_SIZE_COMPACT := 96.0  # Short landscape screens (see layout_rects).
 const MAP_RANGE := 48.0  # Metres from the player to the minimap rim.
+const METER_COL_W := 22.0
+const METER_GAP := 8.0
+const METER_W := METER_COL_W * 2.0 + METER_GAP
+const METER_BAR_W := 10.0
+const METER_BAR_H := 96.0
 const ROCK_DRAW_R := 7.0  # Display radius of the home rock on the map.
 
 var view_forward := Vector3(0, 0, -1)
@@ -27,6 +32,8 @@ var rock_gravity_r := 13.0
 var debris_pos: Array[Vector3] = []
 var air := 0.0
 var gas := 0.0
+var _air_d := 0.0  # Smoothed copies the meters actually draw.
+var _gas_d := 0.0
 
 var _azimuth := 0.0  # Smoothed, degrees (see header for the frame).
 var _elevation := 0.0  # Smoothed, degrees above the hem plane.
@@ -91,8 +98,29 @@ func layout_rects(vp: Vector2) -> Dictionary:
 	var minimap := Rect2(16.0, vp.y - 16.0 - msize, msize, msize)
 	if compact:
 		minimap.position.x = vp.x - 16.0 - msize
-	var meters := Rect2(16.0, 190.0, 240.0, 70.0)
+	# Fixed top-left, left of the text column (hud.gd shifts it to meters.end.x).
+	var meters := Rect2(16.0, 46.0, METER_W, METER_BAR_H + 30.0)
 	return {"htape": htape, "vtape": vtape, "minimap": minimap, "meters": meters}
+
+
+func _process(delta: float) -> void:
+	# Ease the shown amounts toward the real ones (no sudden jumps).
+	# Non-finite targets are ignored so one bad value cannot freeze the bars.
+	var w := 1.0 - exp(-4.0 * delta)
+	var ta := clampf(air, 0.0, 100.0) if is_finite(air) else _air_d
+	var tg := clampf(gas, 0.0, 100.0) if is_finite(gas) else _gas_d
+	if not is_finite(_air_d):
+		_air_d = 0.0
+	if not is_finite(_gas_d):
+		_gas_d = 0.0
+	if absf(ta - _air_d) > 0.01 or absf(tg - _gas_d) > 0.01:
+		_air_d = lerpf(_air_d, ta, w)
+		_gas_d = lerpf(_gas_d, tg, w)
+		queue_redraw()
+	elif _air_d != ta or _gas_d != tg:
+		_air_d = ta  # Close enough: snap to the target and stop.
+		_gas_d = tg
+		queue_redraw()
 
 
 func _draw() -> void:
@@ -255,27 +283,77 @@ func _draw_minimap(r: Rect2, font: Font) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Meter bars (left edge, under the text status block)
+# Meter bars (top-left, fixed): two vertical bars, no words or numbers;
+# a small icon under each bar says which one it is.
 # ---------------------------------------------------------------------------
 
-func _draw_meters(r: Rect2, font: Font) -> void:
-	_meter(r.position + Vector2(0, 0), r.size.x, "空気", air, COL_AIR, font)
-	_meter(r.position + Vector2(0, 38), r.size.x, "芋ガス", gas, COL_GAS, font)
+func _draw_meters(r: Rect2, _font: Font) -> void:
+	_meter(r.position, _air_d, COL_AIR, true)
+	_meter(r.position + Vector2(METER_COL_W + METER_GAP, 0.0), _gas_d, COL_GAS, false)
 
 
-func _meter(pos: Vector2, w: float, name: String, value: float, col: Color,
-		font: Font) -> void:
-	_text(font, pos + Vector2(0, 15), name, 16, COL_TEXT, HORIZONTAL_ALIGNMENT_LEFT, 80.0)
-	_text(font, pos + Vector2(0, 15), "%.0f / 100" % clampf(value, 0.0, 100.0), 16,
-		COL_DIM, HORIZONTAL_ALIGNMENT_RIGHT, w)
-	var bar := Rect2(pos + Vector2(0, 20), Vector2(w, 11))
-	# No frame or background box: the fill shows the amount, and a thin
-	# baseline flush with the fill's bottom edge marks the full length when
-	# the meter is empty.
-	var fill := Rect2(bar.position, Vector2(w * clampf(value, 0.0, 100.0) / 100.0, bar.size.y))
-	if fill.size.x > 0.0:
-		draw_rect(Rect2(bar.position + Vector2(-1, -1), fill.size + Vector2(2, 2)),
+func _meter(pos: Vector2, value: float, col: Color, is_air: bool) -> void:
+	var cx := pos.x + METER_COL_W * 0.5
+	var bottom := pos.y + METER_BAR_H
+	var h := METER_BAR_H * clampf(value, 0.0, 100.0) / 100.0
+	# No frame or background box: the fill shows the amount (a thin dark
+	# halo keeps it readable), and a baseline under it marks where it starts.
+	if h >= 0.5:
+		var fill := Rect2(cx - METER_BAR_W * 0.5, bottom - h, METER_BAR_W, h)
+		draw_rect(Rect2(fill.position - Vector2(1, 1), fill.size + Vector2(2, 2)),
 			Color(0.0, 0.0, 0.04, 0.55))
 		draw_rect(fill, col)
-	draw_line(Vector2(bar.position.x, bar.end.y - 0.5), Vector2(bar.end.x, bar.end.y - 0.5),
+	draw_line(Vector2(pos.x, bottom + 0.5), Vector2(pos.x + METER_COL_W, bottom + 0.5),
 		COL_EDGE, 1.0)
+	# One short tick at the very top marks the full length (no frame).
+	var tx := cx + METER_BAR_W * 0.5 + 2.0
+	draw_line(Vector2(tx, pos.y + 0.5), Vector2(tx + 4.0, pos.y + 0.5), Color(0.0, 0.0, 0.04, 0.7), 3.0)
+	draw_line(Vector2(tx, pos.y + 0.5), Vector2(tx + 4.0, pos.y + 0.5), COL_TEXT, 1.2)
+	var ic := Vector2(cx, bottom + 17.0)
+	if is_air:
+		_icon_air(ic, col)
+	else:
+		_icon_potato(ic, col)
+
+
+func _outlined(pts: PackedVector2Array, col: Color) -> void:
+	draw_polyline(pts, Color(0.0, 0.0, 0.04, 0.7), 4.0)
+	draw_polyline(pts, col, 1.8)
+
+
+## Air = a bubble: a circle with a small glint.
+func _icon_air(c: Vector2, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := TAU * i / 24.0
+		pts.append(c + Vector2(cos(a), sin(a)) * 9.5)
+	_outlined(pts, col)
+	# Glint arc (thicker) plus a small bubble beside it, so it still reads
+	# as a bubble when the icon is shown small.
+	var g := PackedVector2Array()
+	for i in 5:
+		var a := deg_to_rad(190.0 + 45.0 * i)
+		g.append(c + Vector2(cos(a), sin(a)) * 5.8)
+	draw_polyline(g, Color(0.0, 0.0, 0.04, 0.7), 4.5)
+	draw_polyline(g, col, 2.6)
+	var sb := PackedVector2Array()
+	for i in 13:
+		var a2 := TAU * i / 12.0
+		sb.append(c + Vector2(6.0, -9.5) + Vector2(cos(a2), sin(a2)) * 2.6)
+	_outlined(sb, col)
+
+
+## Potato gas = a lumpy potato with two eyes and three short wisps of gas rising from it.
+func _icon_potato(c: Vector2, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := TAU * i / 24.0
+		var rr := 1.0 + 0.12 * sin(a * 3.0 + 0.8)
+		pts.append(c + Vector2(cos(a) * 10.5, sin(a) * 7.5) * rr)
+	_outlined(pts, col)
+	for e in [Vector2(-3.5, -1.5), Vector2(3.0, 1.5)]:
+		draw_circle(c + e, 1.4, col)
+	for dx in [-5.0, 0.0, 5.0]:
+		var w := PackedVector2Array([c + Vector2(dx, -9.5), c + Vector2(dx + 1.8, -12.0),
+			c + Vector2(dx - 1.0, -14.5)])
+		_outlined(w, col)
