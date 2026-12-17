@@ -182,6 +182,7 @@ var _front_panel_meshes: Array = []  # The two static overlap panels.
 # so the illustration's chin / jaw line stays hidden behind the
 # frame: eyes, nose and mouth show, the jaw contour does not.
 var _mask_mi: MeshInstance3D
+var _ears_mi: MeshInstance3D  # Cat ears (ears.gd).
 var _anim_t := 0.0
 var _stride_phase := 0.0
 var _swing := 0.0      # Smoothed walk-swing amount, 0..1.
@@ -249,6 +250,7 @@ func _ready() -> void:
 
 const Settings := preload("res://settings.gd")
 const ToonShader := preload("res://toon.gdshader")
+const Ears := preload("res://ears.gd")
 const VisorShader := preload("res://visor.gdshader")
 const FACE_CENTER := Vector3(0, 0.475, -0.13)
 
@@ -366,6 +368,8 @@ func _build_body() -> void:
 	_part(_rig, _sphere(0.30, 18, 9), kinari, Vector3(0, 0.47, 0))
 	# Helmet base band in mustard.
 	_part(_rig, _cylinder(0.305, 0.07, 20), karashi, Vector3(0, 0.335, 0))
+	# Cat ears (Issue #43): white rounded cones on top of the helmet, one mesh.
+	_ears_mi = _part(_rig, Ears.make_mesh(), _flat_toon(Ears.COLOR, Ears.RIM, 0.25), Vector3.ZERO)
 
 	# --- The face inside the helmet (see _build_face): a skin head with
 	# an illustrated chibi face, hair and variant extras, sitting in a
