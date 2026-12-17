@@ -22,9 +22,9 @@ const SHADE := Color(0.0, 0.0, 0.04, 0.7)
 
 ## icon = "cap:<text>" | "mouse" | "touch_move" | "touch_look" | "touch_tool" | "touch_hold".
 const ITEMS_KEYS := [
-	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上昇"], ["cap:C", "下降"],
-	["cap:Shift", "ダッシュ"], ["cap:Q", "シフト"], ["cap:E", "コケ"],
-	["cap:F", "芋"], ["cap:G", "星"], ["cap:V", "視点切替"],
+	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上"], ["cap:C", "下"],
+	["cap:Shift", "走"], ["cap:Q", "シフト"], ["cap:E", "コケ"],
+	["cap:F", "芋"], ["cap:G", "星"], ["cap:V", "人称"], ["cap:Z R", "持替"],
 ]
 ## Shown only while the mouse is captured (the gear cannot be reached then).
 const ITEM_ESC := ["cap:Esc", "解除"]

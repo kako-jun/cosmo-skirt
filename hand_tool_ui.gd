@@ -28,7 +28,8 @@ signal tool_changed(hand: String, idx: int)
 const LONG_PRESS_SEC := 0.4  # Hold this long to open the ring; shorter is a tap.
 const RING_FADE := 0.1  # Ring appears (and vanishes) over this many seconds.
 const SLOT_FADE := 0.1  # An icon dims out, then the new one fades in, each this long.
-const ICON_S := 15.0  # Icon half-size in the band.
+const ICON_S := 17.0  # Icon half-size in the band.
+const ICON_LW := 2.2  # Stroke width of the band icons (the ring items use 1.8).
 const ITEM_S := 13.0  # Icon half-size in a ring item.
 const TOUCH_REPLAY_MSEC := 500
 const KEY_LEFT := KEY_Z
@@ -54,6 +55,7 @@ var _shown := {"left": 0, "right": 1}
 var _slot_a := {"left": 1.0, "right": 1.0}
 var _inset := Vector4.ZERO
 var _inset_acc := 0.0
+var _extra_ids: Dictionary = {}  # Further touches that began on an icon while one is held (swallowed).
 
 
 func _ready() -> void:
@@ -105,8 +107,10 @@ func _begin(kind: String, id: int, hand: String) -> void:
 	_canvas.queue_redraw()
 
 
-func _end() -> void:
-	if ring_open() and not _done:
+## Close the ring and drop the press. `commit` picks the item under the
+## pointer; a cancel (focus lost, cancelled touch) never changes a tool.
+func _end(commit: bool = true) -> void:
+	if commit and ring_open() and not _done:
 		var items := ring_centers(ring_hand)
 		if hover >= 0 and hover < items.size():
 			pick(ring_hand, hover)
@@ -117,7 +121,14 @@ func _end() -> void:
 	_ptr_hand = ""
 	_press_t = 0.0
 	_done = false
+	_extra_ids.clear()
 	_canvas.queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if _ptr_kind != "":
+			_end(false)
 
 
 ## Make `hand` hold tool `idx` (the ring's pick; also the harness's way in).
@@ -138,18 +149,28 @@ func _input(event: InputEvent) -> void:
 		var t := event as InputEventScreenTouch
 		Settings.last_touch_msec = Time.get_ticks_msec()
 		if t.pressed:
-			if _ptr_kind != "":
-				return
 			var hand := _hand_at(t.position)
-			if hand != "":
+			if hand == "":
+				return
+			if _ptr_kind != "":
+				# A second finger on an icon while one is held: swallowed, so
+				# it never starts a look drag. Fingers off the icons are the
+				# player's (the two-finger swipe).
+				_extra_ids[t.index] = true
+			else:
 				_begin("touch", t.index, hand)
-				get_viewport().set_input_as_handled()
+			get_viewport().set_input_as_handled()
+		elif _extra_ids.has(t.index):
+			_extra_ids.erase(t.index)
+			get_viewport().set_input_as_handled()
 		elif _ptr_kind == "touch" and t.index == _ptr_id:
-			_end()
+			_end(not t.canceled)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
-		if _ptr_kind == "touch" and d.index == _ptr_id:
+		if _extra_ids.has(d.index):
+			get_viewport().set_input_as_handled()
+		elif _ptr_kind == "touch" and d.index == _ptr_id:
 			_update_hover(d.position)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton:
@@ -240,7 +261,7 @@ func _draw_all() -> void:
 	for hand in ["left", "right"]:
 		var slot: Rect2 = rects["hand_l" if hand == "left" else "hand_r"]
 		var c := slot.get_center()
-		SfTool.draw_icon(_canvas, int(_shown[hand]), c, ICON_S, SfTool.INK, float(_slot_a[hand]))
+		SfTool.draw_icon(_canvas, int(_shown[hand]), c, ICON_S, SfTool.INK, float(_slot_a[hand]), ICON_LW)
 		if _ptr_kind != "" and _ptr_hand == hand and not ring_open() and not _done:
 			# Press progress: a thin arc closing around the icon.
 			var f := clampf(_press_t / LONG_PRESS_SEC, 0.0, 1.0)
@@ -272,8 +293,10 @@ func _draw_ring(hand: String, rects: Dictionary) -> void:
 		SfTool.draw_icon(_canvas, i, c, ITEM_S * (1.15 if hot else 1.0), SfTool.INK, _ring_a)
 		if keys:
 			var f := _canvas.get_theme_default_font()
-			var p := c + Vector2(-4.0, HudView.RING_ITEM_R + 15.0)
-			_canvas.draw_string_outline(f, p, str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4,
+			# Inside the disc's lower right corner, so it is never cut by the
+			# screen edge whatever the item's height.
+			var p := c + Vector2(7.0, 17.0)
+			_canvas.draw_string_outline(f, p, str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4,
 				Color(SfTool.SHADE, SfTool.SHADE.a * _ring_a))
-			_canvas.draw_string(f, p, str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 14,
+			_canvas.draw_string(f, p, str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
 				Color(SfTool.INK, SfTool.INK.a * _ring_a))

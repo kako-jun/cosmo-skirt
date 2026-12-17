@@ -12,6 +12,7 @@ extends Node
 var _main: Node
 var _player: CharacterBody3D
 var _asteroid: Node3D
+var _fails: Array = []  # Labels of failed `_ok` checks; any entry makes the exit code 1.
 
 
 func _ready() -> void:
@@ -22,6 +23,13 @@ func _ready() -> void:
 	_player = _main.get("_player")
 	_asteroid = _main.get("_asteroid")
 	_run()
+
+
+## Record a pass/fail check as an `ok=` value; a failure sets the exit code.
+func _ok(label: String, cond: bool) -> void:
+	print("FUNC ok ", label, " ok=", cond)
+	if not cond:
+		_fails.append(label)
 
 
 func _wait_phys(sec: float) -> void:
@@ -197,7 +205,8 @@ func _run() -> void:
 	await _check_controls()
 
 	print("FUNC CHECK DONE")
-	get_tree().quit()
+	print("FUNC summary: failed=", _fails)
+	get_tree().quit(1 if not _fails.is_empty() else 0)
 
 
 func _touch(idx: int, pos: Vector2, pressed: bool) -> InputEventScreenTouch:
@@ -466,6 +475,8 @@ func _check_hand_tools() -> void:
 	print("FUNC tools long press: claimed=", claimed, " open_at_0.1s=", open_early, " open_at_0.55s=", open_held,
 		" hover=", hov, " ring_alpha_open=", snappedf(ring_a_open, 0.01), " left_now=", HT.tool_of("left"),
 		" right_untouched=", HT.tool_of("right"), " changes=", changes)
+	_ok("long press opens only after the threshold, drag+release picks", claimed and not open_early and open_held \
+		and hov == 3 and HT.tool_of("left") == 3 and HT.tool_of("right") == 1 and changes == [["left", 3]])
 	await _wait_phys(0.05)
 	var fade_mid := float(hui.get("_slot_a")["left"])
 	await _wait_phys(0.5)
@@ -478,6 +489,7 @@ func _check_hand_tools() -> void:
 	await _wait_phys(0.1)
 	hui.call("_input", _touch(12, sr.get_center(), false))
 	print("FUNC tools tap: ring_open=", hui.call("ring_open"), " right_unchanged=", HT.tool_of("right") == before)
+	_ok("short tap changes nothing", not hui.call("ring_open") and HT.tool_of("right") == before)
 	# Release away from every item closes the ring and changes nothing; the
 	# same tool can be held in both hands (right picks what left holds).
 	hui.call("_input", _touch(13, sr.get_center(), true))
@@ -494,6 +506,8 @@ func _check_hand_tools() -> void:
 	hui.call("_input", _touch(14, ri[3], false))
 	print("FUNC tools release: open=", open_r, " hover_away=", hov_away, " away_keeps_tool=", unchanged,
 		" same_tool_both_hands=", HT.tool_of("left") == 3 and HT.tool_of("right") == 3)
+	_ok("release off every item keeps the tool", open_r and hov_away == -1 and unchanged)
+	_ok("both hands can hold the same tool", HT.tool_of("left") == 3 and HT.tool_of("right") == 3)
 	# Claim: a press on an icon is the HUD's; a press elsewhere is not.
 	hui.call("_input", _touch(15, sl.end + Vector2(200, -20), true))
 	var elsewhere: bool = hui.get("_ptr_kind") == ""
@@ -502,6 +516,7 @@ func _check_hand_tools() -> void:
 	var claimed_r: bool = hui.get("_ptr_kind") == "touch"
 	hui.call("_input", _touch(16, sr.get_center(), false))
 	print("FUNC tools claim: icon_claimed=", claimed_r, " elsewhere_not_claimed=", elsewhere)
+	_ok("icon touch claimed, other touch not", claimed_r and elsewhere)
 	# Keys: hold Z, wait, press 2 -> left holds tool 1; release Z.
 	var kz := InputEventKey.new()
 	kz.keycode = KEY_Z
@@ -521,6 +536,7 @@ func _check_hand_tools() -> void:
 	hui.call("_input", kzu)
 	print("FUNC tools keys: open_after_hold=", open_key, " left_after_key_2=", after_key, " closed_on_pick=", closed_on_pick,
 		" idle_after_release=", hui.get("_ptr_kind") == "")
+	_ok("Z hold opens the ring, key 2 picks tool 1", open_key and after_key == 1 and closed_on_pick and hui.get("_ptr_kind") == "")
 	# The two-finger swipe uses the hand's current tool (names its tool).
 	print("FUNC tools swipe: names=", SF.tool_name(HT.tool_of("right")), "/", SF.tool_name(HT.tool_of("left")))
 	hui.set("vp_override", Vector2.ZERO)
@@ -529,12 +545,116 @@ func _check_hand_tools() -> void:
 	var on_circle := true
 	for g in gl:
 		on_circle = on_circle and absf(g.distance_to(sl.get_center()) - hvs.RING_R) < 0.01
+	_ok("ring items on a circle of RING_R", on_circle)
 	print("FUNC tools ring geometry: on_circle=", on_circle, " item0_above=", gl[0].x == sl.get_center().x and gl[0].y < sl.get_center().y,
 		" fan_toward_centre=", gl[3].x > gl[0].x)
 	HT.set_tool("left", 0)
 	HT.set_tool("right", 1)
 	if setui != null:
 		setui.call("close_popup")
+	await _check_hand_events()
+
+
+## The same checks through the real input path (Input.parse_input_event, as
+## settings_ui.gd replays clicks): the hand-tool layer must see icon touches
+## and keys before the player does.
+func _real_touch(idx: int, pos: Vector2, pressed: bool, canceled: bool = false) -> void:
+	var t := InputEventScreenTouch.new()
+	t.index = idx
+	t.position = get_viewport().get_final_transform() * pos
+	t.pressed = pressed
+	t.canceled = canceled
+	Input.parse_input_event(t)
+
+
+func _real_drag(idx: int, pos: Vector2) -> void:
+	var d := InputEventScreenDrag.new()
+	d.index = idx
+	d.position = get_viewport().get_final_transform() * pos
+	Input.parse_input_event(d)
+
+
+func _real_key(code: Key, pressed: bool) -> void:
+	var k := InputEventKey.new()
+	k.keycode = code
+	k.physical_keycode = code
+	k.pressed = pressed
+	Input.parse_input_event(k)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _check_hand_events() -> void:
+	var hui: Node = _main.get("_hand_ui")
+	var HT = load("res://hand_tools.gd")
+	hui.set("vp_override", Vector2(800, 360))
+	HT.set_tool("left", 0)
+	HT.set_tool("right", 1)
+	var sl: Rect2 = hui.call("slot_rect", "left")
+	var sr: Rect2 = hui.call("slot_rect", "right")
+	var away := Vector2(400, 100)
+	# (ii)+(iii) A touch on the left icon is the HUD's and never reaches the
+	# player, which comes later in the input order; one away from the icons does.
+	_real_touch(21, sl.get_center(), true)
+	await _frames(3)
+	var claimed: bool = hui.get("_ptr_kind") == "touch"
+	var leaked: bool = not (_player.get("_touches") as Dictionary).is_empty()
+	print("FUNC input icon touch: hud_claimed=", claimed, " player_touches=", _player.get("_touches"))
+	_ok("real touch on an icon is claimed and does not leak to the player", claimed and not leaked)
+	# A second finger on the other icon is swallowed too (no look drag starts).
+	_real_touch(22, sr.get_center(), true)
+	await _frames(3)
+	var swallowed: bool = (hui.get("_extra_ids") as Dictionary).has(22) and (_player.get("_touches") as Dictionary).is_empty()
+	_ok("second finger on an icon is swallowed, nothing reaches the player", swallowed)
+	# A second finger away from the icons still reaches the player.
+	_real_touch(23, away, true)
+	await _frames(3)
+	var reached: bool = (_player.get("_touches") as Dictionary).has(23)
+	_ok("second finger away from the icons reaches the player", reached)
+	_real_touch(23, away, false)
+	_real_touch(22, sr.get_center(), false)
+	_real_touch(21, sl.get_center(), false)
+	await _frames(3)
+	_ok("all presses released: hud idle, no leftovers", hui.get("_ptr_kind") == "" \
+		and (hui.get("_extra_ids") as Dictionary).is_empty() and (_player.get("_touches") as Dictionary).is_empty())
+	# A cancelled touch while hovering an item closes without changing anything.
+	_real_touch(24, sr.get_center(), true)
+	await _wait_phys(0.5)
+	var ri: PackedVector2Array = hui.call("ring_centers", "right")
+	_real_drag(24, ri[2])
+	await _frames(3)
+	var hov_c: int = hui.get("hover")
+	_real_touch(24, ri[2], false, true)
+	await _frames(3)
+	print("FUNC input cancel: hovered=", hov_c, " right_now=", HT.tool_of("right"))
+	_ok("cancelled touch over an item closes without a pick", hov_c == 2 and HT.tool_of("right") == 1 and not hui.call("ring_open"))
+	# Z held through the real key path: opens, 3 picks, release ends it.
+	_real_key(KEY_Z, true)
+	await _wait_phys(0.5)
+	var open_z: bool = hui.call("ring_open")
+	_real_key(KEY_3, true)
+	await _frames(3)
+	var picked: int = HT.tool_of("left")
+	_real_key(KEY_3, false)
+	_real_key(KEY_Z, false)
+	await _frames(3)
+	print("FUNC input keys: open=", open_z, " left_after_3=", picked)
+	_ok("real key Z hold opens the ring and 3 picks tool 2", open_z and picked == 2 and hui.get("_ptr_kind") == "")
+	# Losing focus with the ring open (Z still held) closes it, no pick.
+	_real_key(KEY_Z, true)
+	await _wait_phys(0.5)
+	var open_f: bool = hui.call("ring_open")
+	hui.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	var closed_f: bool = not hui.call("ring_open") and hui.get("_ptr_kind") == ""
+	_real_key(KEY_Z, false)
+	await _frames(2)
+	_ok("focus loss closes the ring without a pick", open_f and closed_f and HT.tool_of("left") == 2)
+	hui.set("vp_override", Vector2.ZERO)
+	HT.set_tool("left", 0)
+	HT.set_tool("right", 1)
 
 
 func _settings_ui() -> Node:
@@ -703,7 +823,7 @@ func _check_hud() -> void:
 		"コケを送り込んだ。岩が空気を作り始める…", "芋はもう植えてある。ガスが溜まるのを待とう。",
 		"空気が足りない（12 / 30）。先にコケで空気を増やそう。", "芋を植えた。芋畑がガスを作り始める…",
 		"芋ガスが足りない（5 / 20）。", "芋ガスを燃やした！ 星ごとゆっくり動き出す…",
-		"右手の道具を使った（仮）。中身は未実装（Issue #9）", "状態: 地面モード（歩行中）", "状態: 漂い中（無重力）"]
+		"状態: 地面モード（歩行中）", "状態: 漂い中（無重力）"]
 	for m in msgs:
 		var pr: String = hud.call("_phrases", m)
 		var widest := 0.0
@@ -711,6 +831,20 @@ func _check_hud() -> void:
 			widest = maxf(widest, f.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
 		print("FUNC hud msg width: ", pr.replace("\n", " / "), " lines=", pr.split("\n").size(),
 			" widest=", snappedf(widest, 1.0), " fits=", widest <= 250.0 and pr.split("\n").size() <= 2)
+	# The tool messages main.gd writes: every hand x tool, "used" and "swapped".
+	var SFm = load("res://sf_tool.gd")
+	var tool_msgs_ok := true
+	var tool_widest := 0.0
+	for hl in ["左手", "右手"]:
+		for ti in SFm.COUNT:
+			for tm in [hl + "の" + SFm.tool_name(ti) + "を使った（仮）。", hl + "を" + SFm.tool_name(ti) + "に持ち替えた。"]:
+				var tp: String = hud.call("_phrases", tm)
+				for ln2 in tp.split("\n"):
+					tool_widest = maxf(tool_widest, f.get_string_size(ln2, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
+				tool_msgs_ok = tool_msgs_ok and tp.split("\n").size() <= 2
+	tool_msgs_ok = tool_msgs_ok and tool_widest <= 250.0
+	print("FUNC hud tool messages (2 hands x 4 tools x used/swapped): widest=", snappedf(tool_widest, 1.0))
+	_ok("tool messages fit 250 wide, 2 lines", tool_msgs_ok)
 	var box_r := Rect2(root_box.position, root_box.size)
 	var box_measured: Vector2 = root_box.size
 	var HudViewRef = load("res://hud_view.gd")

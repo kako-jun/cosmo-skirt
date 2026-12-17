@@ -3,7 +3,7 @@ extends CanvasLayer
 ## layout roles never change between landscape and portrait:
 ##   top edge    = horizontal direction tape (inner / outer / along-hem)
 ##   right edge  = vertical direction tape, centred, below the minimap and
-##                 above the reserved bottom band
+##                 above the hand-tool band
 ##   top-left    = settings gear; under it the air / gas meter bars and
 ##                 the status text (mode, message; no always-on title,
 ##                 Issue #52)
