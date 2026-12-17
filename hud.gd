@@ -20,6 +20,9 @@ var _root_box: VBoxContainer
 var _view: Control
 var _touch_ui := false
 var _help_keys := ""
+const TOUCH_REPLAY_MSEC := 500  # Mouse events this soon after a touch are its replay.
+const HELP_KEYS_SHORT := "WASD=移動 / マウス=視点 / Space=上昇 / Shift=ダッシュ / E=コケ / F=芋 / G=ガス / V=視点切替"
+const HELP_MAX_LINES := 4
 const HELP_TOUCH := "左半分ドラッグ=移動 / 右半分ドラッグ=視点 / 2本指↓スワイプ=その手の道具"
 
 var _player: Node3D
@@ -84,7 +87,7 @@ func _input(event: InputEvent) -> void:
 		touch = true
 	elif event is InputEventKey or event is InputEventMouseButton \
 			or event is InputEventMouseMotion:
-		if Time.get_ticks_msec() - Settings.last_touch_msec > 500:
+		if Time.get_ticks_msec() - Settings.last_touch_msec > TOUCH_REPLAY_MSEC:
 			touch = false
 	if touch != _touch_ui:
 		_touch_ui = touch
@@ -92,7 +95,14 @@ func _input(event: InputEvent) -> void:
 
 
 func _apply_hint() -> void:
-	_help_label.text = HELP_TOUCH if _touch_ui else _help_keys
+	# The full key list is ~330 chars: on a short or narrow screen it would
+	# run into the status / meters, so those get the short form.
+	var vp := get_viewport().get_visible_rect().size
+	var t := HELP_TOUCH
+	if not _touch_ui:
+		t = HELP_KEYS_SHORT if (vp.y < 480.0 or vp.x < 600.0) else _help_keys
+	if _help_label.text != t:
+		_help_label.text = t
 	_layout_help()
 
 
@@ -126,6 +136,8 @@ func _layout_help() -> void:
 	var w := maxf(right - left, 120.0)
 	# Let the label measure its own wrapped height (the real font, whatever
 	# it is) instead of a separately measured guess.
+	_help_label.max_lines_visible = HELP_MAX_LINES
+	_help_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_help_label.size = Vector2(w, 0.0)
 	var h := _help_label.get_combined_minimum_size().y + 2.0
 	_help_label.position = Vector2(left, vp.y - 10.0 - h)
@@ -137,7 +149,7 @@ func _process(delta: float) -> void:
 	if _refresh_acc < 0.1:
 		return
 	_refresh_acc = 0.0
-	_layout_help()
+	_apply_hint()
 	if _player != null and is_instance_valid(_player):
 		var cam := _player.get("_cam") as Camera3D
 		if cam != null:

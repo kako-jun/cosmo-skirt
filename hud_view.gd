@@ -86,7 +86,7 @@ func layout_rects(vp: Vector2) -> Dictionary:
 	var compact := vp.x > vp.y and vp.y < 480.0
 	var htape_w := clampf(vp.x - 340.0, 220.0, 620.0)
 	var htape := Rect2((vp.x - htape_w) * 0.5, 6.0, htape_w, 40.0)
-	var vtape_h := (120.0 if compact else clampf(vp.y * 0.38, 150.0, 280.0))
+	var vtape_h := (110.0 if compact else clampf(vp.y * 0.38, 150.0, 280.0))
 	var vtape := Rect2(vp.x - 54.0, (vp.y - vtape_h) * 0.5, 44.0, vtape_h)
 	var msize := MAP_SIZE_COMPACT if compact else MAP_SIZE
 	var minimap := Rect2(16.0, vp.y - 16.0 - msize, msize, msize)
