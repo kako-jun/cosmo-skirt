@@ -490,9 +490,32 @@ func _check_hud() -> void:
 	# The text column (the longest real mode line + a 2-line message) must
 	# clear every other HUD block in every layout, incl. the cheat-sheet.
 	hud.call("set_mode", "状態: 地面モード（歩行中）")
-	hud.call("set_status", "空気が足りない（12 / 30）。先にコケで空気を増やそう。")
-	for i in 3:
+	hud.call("set_status", "芋ガスを燃やした！ 星ごとゆっくり動き出す…")
+	# _swap_text fades out, swaps, fades in (TEXT_FADE): wait for the swap.
+	var want_status: String = hud.call("_phrases", "芋ガスを燃やした！ 星ごとゆっくり動き出す…")
+	for i in 60:
 		await get_tree().process_frame
+		if (hud.get("_status_label") as Label).text == want_status:
+			break
+	# (main.gd refreshes the mode line itself every frame; its text is one of
+	# the two real mode lines, both measured below.)
+	var mode_now: String = (hud.get("_mode_label") as Label).text
+	print("FUNC hud text swapped: status=", (hud.get("_status_label") as Label).text == want_status,
+		" mode_is_real=", mode_now in ["状態: 地面モード（歩行中）", "状態: 漂い中（無重力）"])
+	# Every real message, split at phrases: each line must fit the 250 width.
+	var f: Font = (hud.get("_status_label") as Label).get_theme_default_font()
+	var msgs := ["[E]岩に近づいて、コケを送り込もう。", "コケはもう送り込み済みだ。空気が増えるのを待とう。",
+		"コケを送り込んだ。岩が空気を作り始める…", "芋はもう植えてある。ガスが溜まるのを待とう。",
+		"空気が足りない（12 / 30）。先にコケで空気を増やそう。", "芋を植えた。芋畑がガスを作り始める…",
+		"芋ガスが足りない（5 / 20）。", "芋ガスを燃やした！ 星ごとゆっくり動き出す…",
+		"右手の道具を使った（仮）。中身は未実装（Issue #9）", "状態: 地面モード（歩行中）", "状態: 漂い中（無重力）"]
+	for m in msgs:
+		var pr: String = hud.call("_phrases", m)
+		var widest := 0.0
+		for ln in pr.split("\n"):
+			widest = maxf(widest, f.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
+		print("FUNC hud msg width: ", pr.replace("\n", " / "), " lines=", pr.split("\n").size(),
+			" widest=", snappedf(widest, 1.0), " fits=", widest <= 250.0 and pr.split("\n").size() <= 2)
 	var box_r := Rect2(root_box.position, root_box.size)
 	for vp2 in [Vector2(1280, 720), Vector2(720, 1280), Vector2(800, 360),
 			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:

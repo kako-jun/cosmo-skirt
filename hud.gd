@@ -179,14 +179,15 @@ func set_mode(text: String) -> void:
 	_swap_text(_mode_label, text)
 
 
-## Break the message at phrase boundaries (after each "。", or after the
-## first "、" when there is no "。" in the middle) so the 250-unit wrap never
-## cuts a word in two.
+## Break the message at phrase boundaries (after each "。" "！" "？", with the
+## spaces that follow dropped; or after the first "、" when there is none)
+## so the 250-unit wrap never cuts a word in two.
 func _phrases(text: String) -> String:
-	var t := text.strip_edges()
-	var mid := t.substr(0, maxi(t.length() - 1, 0))
-	if mid.contains("。"):
-		return t.replace("。", "。\n").trim_suffix("\n")
+	var re := RegEx.new()
+	re.compile("([。！？])[ 　]*(?=.)")
+	var t := re.sub(text.strip_edges(), "$1\n", true)
+	if t.contains("\n"):
+		return t
 	var i := t.find("、")
 	return t if i < 0 else t.substr(0, i + 1) + "\n" + t.substr(i + 1)
 
