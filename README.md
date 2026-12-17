@@ -122,6 +122,17 @@ The main scene is built from code in `main.gd`. What is in it:
 
 Note: the build uses the single-threaded web template, so it does not require cross-origin isolation headers, but it does need to be served over HTTP(S) (or localhost) rather than opened as a `file://` page.
 
+### Camera (TPS, Issue #34)
+
+Goals: never inside the rock, never creeping up on the avatar, never a sudden jump, and calm ("floaty" start, quick stop) so it does not cause motion sickness. Everything is a continuous function; there is no ray/shape cast and no switching on contact.
+
+- **Look direction is never delayed**: it follows the drag/stick exactly. Inertia applies to the camera POSITION (and the horizon re-base), not to rotation.
+- **Orbit elevation floor**: the camera sits on a fixed 3.4 m arm behind the view. Looking up used to swing it up to ~2 m below the surface; now the orbit elevation is raised by a smooth (soft-max) function of the smoothed collision shell (`_collision_radius`), so the arm is never shortened.
+- **Inertia**: the position follows through a critically damped spring that is soft while the target moves (gentle start) and stiffens once the target brakes/stops (quick stop, exact rest, no overshoot). A shift (teleport) cuts the camera along with the avatar. The horizon re-base eases in and brakes proportionally.
+- **Final guarantees** on the spring's output (soft-max, continuous): minimum height above the collision shell and minimum distance to the avatar's eye.
+- Constants (one place, top of `player.gd`): `CAM_ARM`, `CAM_START_TIME` (follow softness while moving; camera reaches 90% speed in about 3x this), `CAM_STOP_TIME`, `CAM_CLEARANCE`, `CAM_MIN_DIST`, `CAM_SOFT`, `CAM_SOFT_POS`, and `FACET_EASE_TIME` / `FACET_STOP_GAIN` for the horizon. No settings UI.
+- Measurement harness: `tools_shots/clip_camtrack.tscn` (clearance, distance to the avatar, acceleration/jerk, start/stop response), `clip_measure.tscn` (feet sink).
+
 ### Performance: one configuration (no quality settings)
 
 There are no quality tiers and no `?quality=` parameter (Issue #30; this replaces the tiers of Issue #28). Every device, PC or phone, runs the fastest configuration, set in `main.gd`:

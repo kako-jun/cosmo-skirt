@@ -27,6 +27,14 @@ extends CharacterBody3D
 ##
 ## View: TPS by default, V toggles FPS.
 
+# TPS camera (Issue #34). All camera feel lives in these constants.
+const CAM_ARM := 3.4           # m: arm length (never shortened).
+const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 2.5x this).
+const CAM_STOP_TIME := 0.06    # s: follow stiffness once the target stops (quick, no long tail).
+const CAM_CLEARANCE := 0.5     # m: min height above the collision shell (final position).
+const CAM_MIN_DIST := 2.8      # m: min distance to the avatar eye (final position; measured >= 2.6).
+const CAM_SOFT := 0.15         # rad: soft width of the orbit-elevation floor.
+const CAM_SOFT_POS := 0.15     # m: soft width of the final-position guarantees.
 const SPEED_DRIFT := 6.0
 const SPEED_WALK := 4.0
 const GRAVITY_ACCEL := 14.0
@@ -37,7 +45,12 @@ const JUMP_SPEED := 6.0
 # rate, and stop once back inside the settle angle.
 const FACET_REBASE_ANGLE := 0.45
 const FACET_REBASE_RATE := 1.8
-const FACET_SETTLE_ANGLE := 0.06
+const FACET_SETTLE_ANGLE := 0.02
+# Horizon-follow inertia (Issue #34): the re-base eases IN over this long
+# (gentle start) and brakes proportionally to the remaining angle (quick
+# stop, ~1/FACET_STOP_GAIN s tail, no abrupt cut).
+const FACET_EASE_TIME := 0.3
+const FACET_STOP_GAIN := 10.0
 
 # Dash: a short thruster burst (soles), short cooldown, free. In
 # drift it is an impulse; on the ground the walk lerp would eat an
@@ -74,8 +87,14 @@ var _facet_active := false
 var _facet_up := Vector3.UP
 var _facet_basis := Basis.IDENTITY
 var _facet_rebasing := false
+var _facet_ease_t := 0.0
 var _yaw := 0.0
 var _pitch := 0.0
+var _cam_vel := Vector3.ZERO
+var _cam_want_prev := Vector3.ZERO
+var _cam_vt_prev := 0.0
+var _cam_w := 0.0
+var _cam_final_pos := Vector3.ZERO
 var _ground_basis := Basis.IDENTITY  # Body/capsule basis on the true surface (Issue #34).
 
 var _shift_pending := false
@@ -1823,7 +1842,10 @@ func _derive_yaw_pitch(fwd_world: Vector3) -> void:
 ## A new transparent ground is generated: its up is the surface
 ## normal here, its forward is where the avatar currently faces.
 func _enter_facet() -> void:
-	_facet_up = gravity_up
+	# Issue #34: start from the horizon the view already has (in drift it
+	# is the stale _smooth_up) and let the eased re-base swing it to the
+	# surface normal, instead of popping the horizon (measured 160 rad/s).
+	_facet_up = _smooth_up.normalized() if _smooth_up.length() > 0.5 else gravity_up
 	_build_facet_basis(-_view_basis.z)
 	_derive_yaw_pitch(-_view_basis.z)
 	_facet_active = true
@@ -1839,13 +1861,19 @@ func _update_facet(delta: float) -> void:
 	var ang := _facet_up.angle_to(gravity_up)
 	if not _facet_rebasing and ang <= FACET_REBASE_ANGLE:
 		return
+	if not _facet_rebasing:
+		_facet_ease_t = 0.0
 	_facet_rebasing = true
+	_facet_ease_t += delta
 	# The view direction to preserve is the CURRENT one — rebuilt
 	# from _yaw/_pitch against the old facet basis, so look input
 	# accumulated since the last basis rebuild is not thrown away
 	# (it lives only in _yaw/_pitch until the next rebuild).
 	var fwd := -(_facet_basis * Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _pitch)).z
-	_facet_up = _rotate_toward(_facet_up, gravity_up, FACET_REBASE_RATE * delta)
+	# Near-vertical looks magnify horizon twist, so slow the re-base there.
+	var rate := minf(FACET_REBASE_RATE * smoothstep(0.0, 1.0, _facet_ease_t / FACET_EASE_TIME)
+		* maxf(cos(_pitch), 0.15), ang * FACET_STOP_GAIN)
+	_facet_up = _rotate_toward(_facet_up, gravity_up, rate * delta)
 	_build_facet_basis(fwd)
 	_derive_yaw_pitch(fwd)
 	if _facet_up.angle_to(gravity_up) < FACET_SETTLE_ANGLE:
@@ -1941,6 +1969,7 @@ func _execute_shift() -> void:
 	asteroid.set("gas", float(asteroid.get("gas")) - SHIFT_GAS_COST)
 	global_position = target
 	velocity = Vector3.ZERO
+	_cam_ready = false  # A shift is a teleport: the camera cuts with it instead of chasing 12 m.
 	_dash_time = 0.0  # A shift must not resume a pre-shift ground dash.
 	_dash_dir = Vector3.ZERO
 	shift_cooldown_left = SHIFT_COOLDOWN
@@ -2147,6 +2176,88 @@ func _step_gravity(wish: Vector3, delta: float) -> void:
 	velocity = v_tan + gravity_up * v_up
 
 
+## Issue #34 — the TPS camera. The old camera sat at -view_forward * 3.4,
+## so looking up swung it up to ~2 m BELOW the rock (nothing stopped it):
+## the rock swallowed the view and the avatar. Design (every step is a
+## continuous function — no ray/contact switching, so no snaps):
+##  1. Target: the orbit ELEVATION is raised by a smooth function of the
+##     terrain (_cam_orbit_offset), never shortening the arm.
+##  2. Inertia: the position follows the target through a critically
+##     damped spring: soft while the target moves (gentle start,
+##     CAM_START_TIME), stiff once it stops (CAM_STOP_TIME: quick, no
+##     tail). The look DIRECTION is not delayed — it follows the input.
+##  3. Final guarantees on the spring's OUTPUT, as soft-max functions:
+##     a minimum distance to the avatar (CAM_MIN_DIST) and a minimum
+##     height above the collision shell (CAM_CLEARANCE).
+func _cam_orbit_offset(eye: Vector3) -> Vector3:
+	var yb := _facet_basis * Basis(Vector3.UP, _yaw)
+	var u := yb.z  # Horizontal "behind" direction.
+	var upf := yb.y
+	var e := -_pitch
+	if asteroid != null and _cam_outside_rock():
+		var lo := -1.45
+		var hi := 1.2
+		var emin := lo
+		if _cam_clearance(eye, u, upf, lo) < CAM_CLEARANCE:
+			for i in 8:
+				var mid := 0.5 * (lo + hi)
+				if _cam_clearance(eye, u, upf, mid) < CAM_CLEARANCE:
+					lo = mid
+				else:
+					hi = mid
+			emin = hi
+		e = emin + _softplus(e - emin, CAM_SOFT)
+	return (u * cos(e) + upf * sin(e)) * CAM_ARM
+
+
+func _cam_outside_rock() -> bool:
+	return (global_position - asteroid.global_position).length() \
+		> float(asteroid.get("surface_radius")) + 0.3
+
+
+## Smooth max(x, 0): ~x for x >> k, ~0 for x << -k, C-infinity.
+func _softplus(x: float, k: float) -> float:
+	var z := x / k
+	return x if z > 20.0 else k * log(1.0 + exp(z))
+
+
+func _cam_clearance(eye: Vector3, u: Vector3, upf: Vector3, e: float) -> float:
+	var pos := eye + _smooth_up * 0.3 + (u * cos(e) + upf * sin(e)) * CAM_ARM
+	var rel := pos - asteroid.global_position
+	var r := rel.length()
+	return r - float(asteroid.call("_collision_radius", rel / maxf(r, 0.001)))
+
+
+## Critically damped spring step (exact for any delta): moves `pos`
+## toward `target` with time constant `smooth_time`; no overshoot.
+func _spring(pos: Vector3, vel: Vector3, target: Vector3, smooth_time: float,
+		delta: float) -> Array:
+	var omega := 2.0 / maxf(smooth_time, 0.0001)
+	var x := omega * delta
+	var ex := 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var change := pos - target
+	var temp := (vel + omega * change) * delta
+	var nv := (vel - omega * temp) * ex
+	return [target + (change + temp) * ex, nv]
+
+
+## Soft guarantees on the final camera position (see the block above).
+func _cam_constrain(pos: Vector3, eye: Vector3) -> Vector3:
+	var off := pos - eye
+	var d := off.length()
+	if d > 0.001:
+		off = off / d * (CAM_MIN_DIST + _softplus(d - CAM_MIN_DIST, CAM_SOFT_POS))
+		pos = eye + off
+	if in_gravity and asteroid != null and _cam_outside_rock():
+		var rel := pos - asteroid.global_position
+		var r := rel.length()
+		if r > 0.001:
+			var dir := rel / r
+			var f := float(asteroid.call("_collision_radius", dir)) + CAM_CLEARANCE
+			pos = asteroid.global_position + dir * (f + _softplus(r - f, CAM_SOFT_POS))
+	return pos
+
+
 func _update_camera(delta: float) -> void:
 	var eye := global_position + _smooth_up * 0.45
 	if _fps:
@@ -2154,15 +2265,38 @@ func _update_camera(delta: float) -> void:
 		_cam_ready = false
 	else:
 		var fwd := -_view_basis.z
-		var want := eye - fwd * 3.4 + _smooth_up * 0.3
+		var want := eye - fwd * CAM_ARM + _smooth_up * 0.3
+		if in_gravity and _facet_active:
+			want = eye + _cam_orbit_offset(eye) + _smooth_up * 0.3
 		if not _cam_ready:
 			_cam_pos = want
+			_cam_vel = Vector3.ZERO
+			_cam_want_prev = want
 			_cam_ready = true
 		else:
-			# Exponential smoothing: the TPS camera glides over bumps and
-			# gravity transitions instead of locking rigidly to the body.
-			_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-14.0 * delta))
-		_cam.global_transform = Transform3D(_view_basis, _cam_pos)
+			# Lazy start, brisk stop: the spring is soft while the target
+			# moves and stiffens as the target's own speed dies away.
+			var vt := (want - _cam_want_prev).length() / maxf(delta, 0.0001)
+			var at := (vt - _cam_vt_prev) / maxf(delta, 0.0001)
+			# Stiff only when the target is braking to a stop or at rest;
+			# soft otherwise, including from the very first frames of a start.
+			var w_brake := clampf(-at / 4.0, 0.0, 1.0) * (1.0 - smoothstep(1.0, 3.0, vt))
+			var w_rest := 1.0 - smoothstep(0.05, 0.3, vt)
+			# Filter the stiffness weight so noise in the target speed
+			# cannot flip the spring constant frame to frame.
+			_cam_w += (maxf(w_brake, w_rest) - _cam_w) * (1.0 - exp(-delta / 0.05))
+			var tau := lerpf(CAM_START_TIME, CAM_STOP_TIME, _cam_w)
+			_cam_vt_prev = vt
+			var st := _spring(_cam_pos, _cam_vel, want, tau, delta)
+			_cam_pos = st[0]
+			_cam_vel = st[1]
+			if vt < 0.05 and _cam_pos.distance_to(want) < 0.005 and _cam_vel.length() < 0.05:
+				_cam_pos = want  # Settled: exact rest, no crawling tail.
+				_cam_vel = Vector3.ZERO
+		_cam_want_prev = want
+		var cpos := _cam_constrain(_cam_pos, eye)
+		_cam_final_pos = cpos
+		_cam.global_transform = Transform3D(_view_basis, cpos)
 	# Body faces the view direction, standing on the local "ground".
 	_body.global_transform = Transform3D(
 		_ground_basis if in_gravity and _facet_active else _view_basis, global_position)
