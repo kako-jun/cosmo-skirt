@@ -14,6 +14,7 @@ const EAR_POS_DEG := 42.0       # Angle of the ear root from straight up, toward
 const EAR_BACK_DEG := 12.0      # Root shifted toward the back of the head.
 const EAR_TILT_DEG := 14.0      # Extra outward lean of the ear axis.
 const EAR_SINK := 0.025         # Root sunk into the shell so there is no gap.
+const EAR_RIM_SINK := 0.004     # The base ring's every vertex ends this far INSIDE the helmet sphere (Issue #56).
 const SEGS := 8
 const COLOR := Color(0.97, 0.97, 0.98)
 const RIM := Color(0.8, 0.9, 1.0)
@@ -42,7 +43,10 @@ static func make_mesh() -> ArrayMesh:
 			for si in SEGS:
 				var ang := TAU * si / SEGS
 				var off := right * (cos(ang) * EAR_BASE_W * h * sc) + fwd * (sin(ang) * EAR_BASE_D * h * sc)
-				verts.append(root + axis * (h * f + EAR_SINK) + off)
+				var pt := root + axis * (h * f + EAR_SINK) + off
+				if ri == 0:
+					pt = _sink_into_sphere(pt, axis)
+				verts.append(pt)
 				norms.append((off.normalized() * 0.8 + axis * 0.3).normalized())
 		for ri in rings.size() - 1:
 			for si in SEGS:
@@ -67,3 +71,17 @@ static func make_mesh() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+## Slide a base-ring vertex back along the ear axis until it lies inside the
+## helmet sphere (by EAR_RIM_SINK). The ring is a flat circle on a curved,
+## tilted surface, so its outer rim would otherwise float off the shell.
+static func _sink_into_sphere(p: Vector3, axis: Vector3) -> Vector3:
+	var rm := HELMET_R - EAR_RIM_SINK
+	var q := p - HELMET_CENTER
+	if q.length() <= rm:
+		return p
+	var qa := q.dot(axis)
+	var disc := qa * qa - q.length_squared() + rm * rm
+	var t := qa - sqrt(maxf(disc, 0.0))
+	return p - axis * t
