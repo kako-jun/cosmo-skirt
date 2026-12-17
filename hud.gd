@@ -37,8 +37,8 @@ func _ready() -> void:
 	add_child(_view)
 
 	var root := VBoxContainer.new()
-	# Right of the fixed top-left meter bars (hud_view.layout_rects).
-	root.position = Vector2(16.0 + HudView.METER_W + 14.0, 46)
+	# Right of the fixed top-left meter bars (hud_view.layout_rects), below the gear (bottom y=58).
+	root.position = Vector2(16.0 + HudView.METER_W + 14.0, 60)
 	root.add_theme_constant_override("separation", 3)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
@@ -46,10 +46,12 @@ func _ready() -> void:
 
 	_mode_label = _make_label(root, 17)
 	_mode_label.custom_minimum_size = Vector2(250, 0)
-	_mode_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mode_label.max_lines_visible = 2
+	_mode_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label = _make_label(root, 17)
 	_status_label.custom_minimum_size = Vector2(250, 0)
-	_status_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# The status block's height is capped structurally: at most 2 lines.
 	_status_label.max_lines_visible = 2
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -176,8 +178,10 @@ func _gather_debris() -> Array[Vector3]:
 
 
 func set_stats(air: float, gas: float) -> void:
-	_view.set("air", air)
-	_view.set("gas", gas)
+	if is_finite(air):
+		_view.set("air", air)
+	if is_finite(gas):
+		_view.set("gas", gas)
 
 
 func set_mode(text: String) -> void:

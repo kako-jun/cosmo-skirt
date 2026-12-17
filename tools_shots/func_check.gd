@@ -474,10 +474,24 @@ func _check_hud() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	var root_box = hud.get("_root_box")
-	var meters_r: Rect2 = view.call("layout_rects", Vector2(1280, 720))["meters"]
+	# The text column (measured with a 2-line mode + 2-line message) must
+	# clear every other HUD block in every layout, incl. the bottom band
+	# where the cheat-sheet lives.
+	hud.call("set_mode", "状態: 地面モード（透明な地面を歩行中）を長めにして折り返しを確かめる")
+	for i in 3:
+		await get_tree().process_frame
 	var box_r := Rect2(root_box.position, root_box.size)
-	print("FUNC hud status block: rect=", box_r, " meters=", meters_r,
-		" clear=", not box_r.intersects(meters_r))
+	for vp2 in [Vector2(1280, 720), Vector2(720, 1280), Vector2(800, 360),
+			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:
+		var rr: Dictionary = view.call("layout_rects", vp2)
+		rr["gear"] = Rect2(vp2.x - 8.0 - 52.0, 6.0, 52.0, 52.0)
+		rr["help_band"] = Rect2(0.0, vp2.y - 110.0, vp2.x, 110.0)
+		var hit := []
+		for k in ["htape", "vtape", "minimap", "meters", "gear", "help_band"]:
+			if box_r.intersects(rr[k] as Rect2):
+				hit.append(k)
+		print("FUNC hud text column ", int(vp2.x), "x", int(vp2.y), ": rect=", box_r,
+			" clear=", hit.is_empty(), " hits=", hit)
 	var help_label = hud.get("_help_label")
 	var vp_now := get_viewport().get_visible_rect().size
 	if vp_now.x < 200.0:

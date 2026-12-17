@@ -105,10 +105,21 @@ func layout_rects(vp: Vector2) -> Dictionary:
 
 func _process(delta: float) -> void:
 	# Ease the shown amounts toward the real ones (no sudden jumps).
+	# Non-finite targets are ignored so one bad value cannot freeze the bars.
 	var w := 1.0 - exp(-4.0 * delta)
-	if absf(air - _air_d) > 0.01 or absf(gas - _gas_d) > 0.01:
-		_air_d = lerpf(_air_d, air, w)
-		_gas_d = lerpf(_gas_d, gas, w)
+	var ta := clampf(air, 0.0, 100.0) if is_finite(air) else _air_d
+	var tg := clampf(gas, 0.0, 100.0) if is_finite(gas) else _gas_d
+	if not is_finite(_air_d):
+		_air_d = 0.0
+	if not is_finite(_gas_d):
+		_gas_d = 0.0
+	if absf(ta - _air_d) > 0.01 or absf(tg - _gas_d) > 0.01:
+		_air_d = lerpf(_air_d, ta, w)
+		_gas_d = lerpf(_gas_d, tg, w)
+		queue_redraw()
+	elif _air_d != ta or _gas_d != tg:
+		_air_d = ta  # Close enough: snap to the target and stop.
+		_gas_d = tg
 		queue_redraw()
 
 
@@ -287,13 +298,17 @@ func _meter(pos: Vector2, value: float, col: Color, is_air: bool) -> void:
 	var h := METER_BAR_H * clampf(value, 0.0, 100.0) / 100.0
 	# No frame or background box: the fill shows the amount (a thin dark
 	# halo keeps it readable), and a baseline under it marks where it starts.
-	if h > 0.0:
+	if h >= 0.5:
 		var fill := Rect2(cx - METER_BAR_W * 0.5, bottom - h, METER_BAR_W, h)
 		draw_rect(Rect2(fill.position - Vector2(1, 1), fill.size + Vector2(2, 2)),
 			Color(0.0, 0.0, 0.04, 0.55))
 		draw_rect(fill, col)
 	draw_line(Vector2(pos.x, bottom + 0.5), Vector2(pos.x + METER_COL_W, bottom + 0.5),
 		COL_EDGE, 1.0)
+	# One short tick at the very top marks the full length (no frame).
+	var tx := cx + METER_BAR_W * 0.5 + 2.0
+	draw_line(Vector2(tx, pos.y + 0.5), Vector2(tx + 4.0, pos.y + 0.5), Color(0.0, 0.0, 0.04, 0.7), 3.0)
+	draw_line(Vector2(tx, pos.y + 0.5), Vector2(tx + 4.0, pos.y + 0.5), COL_TEXT, 1.2)
 	var ic := Vector2(cx, bottom + 17.0)
 	if is_air:
 		_icon_air(ic, col)
@@ -313,14 +328,22 @@ func _icon_air(c: Vector2, col: Color) -> void:
 		var a := TAU * i / 24.0
 		pts.append(c + Vector2(cos(a), sin(a)) * 9.5)
 	_outlined(pts, col)
+	# Glint arc (thicker) plus a small bubble beside it, so it still reads
+	# as a bubble when the icon is shown small.
 	var g := PackedVector2Array()
 	for i in 5:
-		var a := deg_to_rad(200.0 + 40.0 * i)
-		g.append(c + Vector2(cos(a), sin(a)) * 5.5)
-	_outlined(g, col)
+		var a := deg_to_rad(190.0 + 45.0 * i)
+		g.append(c + Vector2(cos(a), sin(a)) * 5.8)
+	draw_polyline(g, Color(0.0, 0.0, 0.04, 0.7), 4.5)
+	draw_polyline(g, col, 2.6)
+	var sb := PackedVector2Array()
+	for i in 13:
+		var a2 := TAU * i / 12.0
+		sb.append(c + Vector2(6.0, -9.5) + Vector2(cos(a2), sin(a2)) * 2.6)
+	_outlined(sb, col)
 
 
-## Potato gas = a lumpy potato with two eyes and a puff rising from it.
+## Potato gas = a lumpy potato with two eyes and three short wisps of gas rising from it.
 func _icon_potato(c: Vector2, col: Color) -> void:
 	var pts := PackedVector2Array()
 	for i in 25:
@@ -330,3 +353,7 @@ func _icon_potato(c: Vector2, col: Color) -> void:
 	_outlined(pts, col)
 	for e in [Vector2(-3.5, -1.5), Vector2(3.0, 1.5)]:
 		draw_circle(c + e, 1.4, col)
+	for dx in [-5.0, 0.0, 5.0]:
+		var w := PackedVector2Array([c + Vector2(dx, -9.5), c + Vector2(dx + 1.8, -12.0),
+			c + Vector2(dx - 1.0, -14.5)])
+		_outlined(w, col)
