@@ -34,7 +34,7 @@ func _ready() -> void:
 	add_child(_view)
 
 	var root := VBoxContainer.new()
-	# Right of the fixed top-left meter bars (hud_view.layout_rects), below the gear (bottom y=58).
+	# Right of the fixed top-left meter bars (hud_view.layout_rects).
 	root.position = Vector2(16.0 + HudView.METER_W + 14.0, 60)
 	root.add_theme_constant_override("separation", 3)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -53,7 +53,7 @@ func _ready() -> void:
 	# The status block's height is capped structurally: at most 2 lines.
 	_status_label.max_lines_visible = 2
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status_label.text = "[E]岩に近づいて、コケを送り込もう。"
+	_status_label.text = _phrases("[E]岩に近づいて、コケを送り込もう。")
 
 	# Cheat-sheet (icons + short words, help_view.gd) in the bottom-right
 	# corner. It follows the LAST input kind (touch vs key/mouse), so a
@@ -179,5 +179,17 @@ func set_mode(text: String) -> void:
 	_swap_text(_mode_label, text)
 
 
+## Break the message at phrase boundaries (after each "。", or after the
+## first "、" when there is no "。" in the middle) so the 250-unit wrap never
+## cuts a word in two.
+func _phrases(text: String) -> String:
+	var t := text.strip_edges()
+	var mid := t.substr(0, maxi(t.length() - 1, 0))
+	if mid.contains("。"):
+		return t.replace("。", "。\n").trim_suffix("\n")
+	var i := t.find("、")
+	return t if i < 0 else t.substr(0, i + 1) + "\n" + t.substr(i + 1)
+
+
 func set_status(text: String) -> void:
-	_swap_text(_status_label, text)
+	_swap_text(_status_label, _phrases(text))

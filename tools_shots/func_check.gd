@@ -487,9 +487,10 @@ func _check_hud() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	var root_box = hud.get("_root_box")
-	# The text column (measured with a 2-line mode + 2-line message) must
+	# The text column (the longest real mode line + a 2-line message) must
 	# clear every other HUD block in every layout, incl. the cheat-sheet.
-	hud.call("set_mode", "状態: 地面モード（透明な地面を歩行中）を長めにして折り返しを確かめる")
+	hud.call("set_mode", "状態: 地面モード（歩行中）")
+	hud.call("set_status", "空気が足りない（12 / 30）。先にコケで空気を増やそう。")
 	for i in 3:
 		await get_tree().process_frame
 	var box_r := Rect2(root_box.position, root_box.size)
