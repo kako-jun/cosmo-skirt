@@ -16,6 +16,9 @@ static var invert_x := false
 ## True while the settings popup is open: the game ignores look/move/key
 ## input so the popup owns the input.
 static var ui_open := false
+## Tick of the last real touch event (settings_ui.gd / hud.gd write it; the
+## HUD uses it to tell a replayed touch-click from a real mouse).
+static var last_touch_msec := -100000
 
 
 ## Multiplier applied to look deltas (-1 when inverted).

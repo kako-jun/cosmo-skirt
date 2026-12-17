@@ -16,6 +16,7 @@ extends Control
 ## Azimuth 0 = facing inner, 90 = along-hem +X, 180 = outer.
 
 const MAP_SIZE := 150.0
+const MAP_SIZE_COMPACT := 96.0  # Short landscape screens (see layout_rects).
 const MAP_RANGE := 48.0  # Metres from the player to the minimap rim.
 const ROCK_DRAW_R := 7.0  # Display radius of the home rock on the map.
 
@@ -79,12 +80,19 @@ func _lerp_deg(a: float, b: float, w: float) -> float:
 ## The layout is a pure function of the viewport size so the harness
 ## can assert the elements never collide, in either orientation.
 func layout_rects(vp: Vector2) -> Dictionary:
-	var htape_w := clampf(vp.x - 340.0, 260.0, 620.0)
+	# Compact = a landscape screen with little height (phone on its side):
+	# the minimap shrinks and moves to the bottom-right, under the vertical
+	# tape, so the left column (status + meters) keeps its room.
+	var compact := vp.x > vp.y and vp.y < 480.0
+	var htape_w := clampf(vp.x - 340.0, 220.0, 620.0)
 	var htape := Rect2((vp.x - htape_w) * 0.5, 6.0, htape_w, 40.0)
-	var vtape_h := clampf(vp.y * 0.38, 150.0, 280.0)
+	var vtape_h := (120.0 if compact else clampf(vp.y * 0.38, 150.0, 280.0))
 	var vtape := Rect2(vp.x - 54.0, (vp.y - vtape_h) * 0.5, 44.0, vtape_h)
-	var minimap := Rect2(16.0, vp.y - 16.0 - MAP_SIZE, MAP_SIZE, MAP_SIZE)
-	var meters := Rect2(16.0, 176.0, 230.0, 66.0)
+	var msize := MAP_SIZE_COMPACT if compact else MAP_SIZE
+	var minimap := Rect2(16.0, vp.y - 16.0 - msize, msize, msize)
+	if compact:
+		minimap.position.x = vp.x - 16.0 - msize
+	var meters := Rect2(16.0, 190.0, 240.0, 70.0)
 	return {"htape": htape, "vtape": vtape, "minimap": minimap, "meters": meters}
 
 
@@ -139,7 +147,7 @@ func _draw_htape(r: Rect2, font: Font) -> void:
 				col = COL_INNER
 			elif bearing == 180.0:
 				col = COL_OUTER
-			_text(font, Vector2(x - 20.0, cy + 4.0), _cardinal_label(bearing), 15, col,
+			_text(font, Vector2(x - 20.0, cy + 4.0), _cardinal_label(bearing), 16, col,
 				HORIZONTAL_ALIGNMENT_CENTER, 40.0)
 	# Centre caret: the direction you are actually facing.
 	var caret := PackedVector2Array([
@@ -178,11 +186,11 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 		draw_line(Vector2(r.position.x + 2.0, y), Vector2(r.position.x + 2.0 + tick, y),
 			COL_DIM, 1.0)
 		if major:
-			_text(font, Vector2(r.position.x + 13.0, y + 3.5), str(int(a)), 12,
+			_text(font, Vector2(r.position.x + 13.0, y + 4.5), str(int(a)), 13,
 				COL_DIM, HORIZONTAL_ALIGNMENT_LEFT, 22.0)
-	_text(font, Vector2(r.position.x, r.position.y + 13.0), "上", 13, COL_DIM,
+	_text(font, Vector2(r.position.x, r.position.y + 13.0), "上", 14, COL_DIM,
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	_text(font, Vector2(r.position.x, r.end.y - 4.0), "下", 13, COL_DIM,
+	_text(font, Vector2(r.position.x, r.end.y - 4.0), "下", 14, COL_DIM,
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	# Centre caret + the current-elevation index line (aviation-style:
 	# the scale scrolls behind this fixed centre mark).
@@ -201,16 +209,16 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 func _draw_minimap(r: Rect2, font: Font) -> void:
 	_panel(r)
 	var c := r.get_center()
-	var rad := MAP_SIZE * 0.5 - 6.0
+	var rad := r.size.x * 0.5 - 6.0
 	var scale := rad / MAP_RANGE
 	draw_circle(c, rad, Color(0.02, 0.03, 0.08, 0.45))
 	for frac in [0.333, 0.666, 1.0]:
 		draw_arc(c, rad * frac, 0.0, TAU, 48, Color(COL_EDGE, 0.30), 1.0)
 	draw_line(c + Vector2(0, -rad), c + Vector2(0, rad), Color(COL_EDGE, 0.22), 1.0)
 	draw_line(c + Vector2(-rad, 0), c + Vector2(rad, 0), Color(COL_EDGE, 0.22), 1.0)
-	_text(font, Vector2(c.x - 12.0, c.y - rad + 13.0), "内", 13, COL_INNER,
+	_text(font, Vector2(c.x - 12.0, c.y - rad + 13.0), "内", 14, COL_INNER,
 		HORIZONTAL_ALIGNMENT_CENTER, 24.0)
-	_text(font, Vector2(c.x - 12.0, c.y + rad - 3.0), "外", 13, COL_OUTER,
+	_text(font, Vector2(c.x - 12.0, c.y + rad - 3.0), "外", 14, COL_OUTER,
 		HORIZONTAL_ALIGNMENT_CENTER, 24.0)
 
 	# Home rock: filled disc + its gravity reach as a faint ring.
@@ -252,15 +260,15 @@ func _draw_minimap(r: Rect2, font: Font) -> void:
 
 func _draw_meters(r: Rect2, font: Font) -> void:
 	_meter(r.position + Vector2(0, 0), r.size.x, "空気", air, COL_AIR, font)
-	_meter(r.position + Vector2(0, 34), r.size.x, "芋ガス", gas, COL_GAS, font)
+	_meter(r.position + Vector2(0, 38), r.size.x, "芋ガス", gas, COL_GAS, font)
 
 
 func _meter(pos: Vector2, w: float, name: String, value: float, col: Color,
 		font: Font) -> void:
-	_text(font, pos + Vector2(0, 13), name, 14, COL_TEXT, HORIZONTAL_ALIGNMENT_LEFT, 60.0)
-	_text(font, pos + Vector2(0, 13), "%.0f / 100" % clampf(value, 0.0, 100.0), 14,
+	_text(font, pos + Vector2(0, 15), name, 16, COL_TEXT, HORIZONTAL_ALIGNMENT_LEFT, 80.0)
+	_text(font, pos + Vector2(0, 15), "%.0f / 100" % clampf(value, 0.0, 100.0), 16,
 		COL_DIM, HORIZONTAL_ALIGNMENT_RIGHT, w)
-	var bar := Rect2(pos + Vector2(0, 18), Vector2(w, 10))
+	var bar := Rect2(pos + Vector2(0, 20), Vector2(w, 11))
 	draw_rect(bar, Color(0.02, 0.03, 0.07, 0.6))
 	draw_rect(Rect2(bar.position, Vector2(w * clampf(value, 0.0, 100.0) / 100.0, bar.size.y)), col)
 	draw_rect(bar, COL_EDGE, false, 1.0)

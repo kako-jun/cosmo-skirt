@@ -32,8 +32,9 @@ const SKY_RADIANCE_SIZE := Sky.RADIANCE_SIZE_32
 ## The factor is capped so the SHORT side is never fewer than UI_MIN_SHORT
 ## units (the HUD blocks need that much room); a dpr-1 desktop stays at 1.0.
 ## Independent of SCALE_3D, which only scales the 3D render.
-const UI_MIN_SHORT := 420.0
+const UI_MIN_SHORT := 360.0
 
+var _win: Window
 var _asteroid: Node3D
 var _player: CharacterBody3D
 var _hud: CanvasLayer
@@ -42,11 +43,14 @@ var _uchumushi: Node3D
 
 func _ready() -> void:
 	get_viewport().scaling_3d_scale = SCALE_3D
-	var win := get_window()
-	win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
-	win.content_scale_size = Vector2i.ZERO  # Factor only; no base size.
-	win.size_changed.connect(_apply_ui_scale)
+	_win = get_window()
+	_win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	_win.content_scale_size = Vector2i.ZERO  # Factor only; no base size.
+	_win.size_changed.connect(_apply_ui_scale)
 	_apply_ui_scale()
+	# The window size may not be final during _ready (the web canvas is
+	# resized right after start): apply once more after the first frame.
+	_apply_ui_scale.call_deferred()
 	_build_environment()
 	_asteroid = AsteroidScript.new()
 	add_child(_asteroid)
@@ -74,7 +78,7 @@ func _ready() -> void:
 
 
 func _apply_ui_scale() -> void:
-	var win := get_window()
+	var win := _win
 	var short := float(mini(win.size.x, win.size.y))
 	var dpr := maxf(DisplayServer.screen_get_scale(), 1.0)
 	var f := maxf(minf(dpr, short / UI_MIN_SHORT), 1.0)

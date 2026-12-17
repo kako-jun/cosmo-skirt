@@ -208,6 +208,8 @@ func _input(event: InputEvent) -> void:
 			close_popup()
 			get_viewport().set_input_as_handled()
 		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		Settings.last_touch_msec = Time.get_ticks_msec()
 	var pos := Vector2.ZERO
 	var idx := -1
 	var pressed := false
