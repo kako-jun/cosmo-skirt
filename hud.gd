@@ -184,7 +184,7 @@ func set_mode(text: String) -> void:
 ## so the 250-unit wrap never cuts a word in two.
 func _phrases(text: String) -> String:
 	var re := RegEx.new()
-	re.compile("([。！？])[ 　]*(?=.)")
+	re.compile("([。！？])[ \u3000]*(?=.)")
 	var t := re.sub(text.strip_edges(), "$1\n", true)
 	if t.contains("\n"):
 		return t
