@@ -17,6 +17,7 @@ var _status_label: Label
 var _help_label: Label
 var _root_box: VBoxContainer
 var _view: Control
+var _touch_ui := false
 
 var _player: Node3D
 var _asteroid: Node3D
@@ -38,12 +39,12 @@ func _ready() -> void:
 
 	var title := Label.new()
 	title.text = "Cosmo Skirt"
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 24)
 	root.add_child(title)
 
-	_mode_label = _make_label(root, 16)
-	_status_label = _make_label(root, 15)
-	_status_label.custom_minimum_size = Vector2(290, 0)
+	_mode_label = _make_label(root, 18)
+	_status_label = _make_label(root, 17)
+	_status_label.custom_minimum_size = Vector2(300, 0)
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# The meter bars are drawn at a fixed y (hud_view layout), so the
 	# status block's height is capped structurally: at most 2 lines.
@@ -55,8 +56,13 @@ func _ready() -> void:
 	# fitted to the viewport in _layout_help() so the text wraps
 	# inside the screen in portrait too, instead of running off-edge.
 	_help_label = Label.new()
+	_touch_ui = DisplayServer.is_touchscreen_available()
 	_help_label.text = "操作: 左スティック・WASD=移動 / 右スティック・マウス=視点 / Space・C=上昇・下降（地面では Space=ジャンプ）\nShift=ダッシュ / Q・右クリック=シフト（狙った点へ瞬間移動、芋ガス5消費） / タッチ: 左半分ドラッグ=移動、右半分ドラッグ=視点、2本指↓スワイプ=その手の道具\nV=一人称・三人称 切替 / E=コケを送る / F=芋を植える（空気30以上） / G=芋ガスで星を動かす（ガス20消費） / Esc=マウス解放"
-	_help_label.add_theme_font_size_override("font_size", 14)
+	if _touch_ui:
+		# Phones have no keyboard: a short touch cheat-sheet, not the
+		# whole key list (which would fill the screen at phone scale).
+		_help_label.text = "左半分ドラッグ=移動 / 右半分ドラッグ=視点 / 2本指↓スワイプ=その手の道具"
+	_help_label.add_theme_font_size_override("font_size", 15)
 	_help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_help_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_help_label)
@@ -84,9 +90,10 @@ func bind(player: Node3D, asteroid: Node3D) -> void:
 func _layout_help() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var w := maxf(vp.x - 178.0 - 16.0, 120.0)
-	var font := _help_label.get_theme_font("font")
-	var h := font.get_multiline_string_size(_help_label.text,
-		HORIZONTAL_ALIGNMENT_LEFT, w, 14).y + 2.0
+	# Let the label measure its own wrapped height (the real font, whatever
+	# it is) instead of a separately measured guess.
+	_help_label.size = Vector2(w, 0.0)
+	var h := _help_label.get_combined_minimum_size().y + 2.0
 	_help_label.position = Vector2(178, vp.y - 10.0 - h)
 	_help_label.size = Vector2(w, h)
 

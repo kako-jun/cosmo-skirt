@@ -1621,7 +1621,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		_apply_look(mm.relative.x, mm.relative.y)
+		var k := _ui_px()
+		_apply_look(mm.relative.x * k, mm.relative.y * k)
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
@@ -1711,15 +1712,24 @@ func _input(event: InputEvent) -> void:
 			# tracked; stick/look stay frozen so the camera never jumps
 			# while a tool is being fired.
 			if not _swipe_fired[half] and float(_swipe_start_y[half]) >= 0.0:
-				if _half_centroid_y(half) - float(_swipe_start_y[half]) > TOOL_SWIPE_PX:
+				if (_half_centroid_y(half) - float(_swipe_start_y[half])) * _ui_px() > TOOL_SWIPE_PX:
 					_swipe_fired[half] = true
 					_use_tool(half)
 			return
 		if d.index == _touch_move_id:
-			var off := (d.position - _touch_move_origin) / 90.0
+			var off := (d.position - _touch_move_origin) * _ui_px() / 90.0
 			_touch_move = off.limit_length(1.0)
 		elif half == "right":
-			_apply_look(d.relative.x * 2.2, d.relative.y * 2.2)
+			var k := 2.2 * _ui_px()
+			_apply_look(d.relative.x * k, d.relative.y * k)
+
+
+## Physical pixels per UI unit (the window content scale factor, main.gd
+## "UI scale"). Input positions and deltas arrive in UI units; the touch and
+## mouse-look feel is tuned in physical pixels, so gesture maths multiplies
+## by this to stay unchanged at any scale.
+func _ui_px() -> float:
+	return get_window().content_scale_factor
 
 
 func _half_touch_count(half: String) -> int:
