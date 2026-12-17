@@ -1,9 +1,9 @@
 extends CanvasLayer
 ## Cosmo Skirt — settings gear + popup (Issue #30).
 ##
-## A gear icon sits permanently in the top-right corner (clear of the HUD:
-## the direction tape is centred, the vertical tape is mid-right). Pressing
-## it opens a popup right on top of the running game — no scene change, the
+## A gear icon sits permanently in the top-left corner (clear of the HUD,
+## see hud_view.layout_rects). Pressing it opens a popup below the gear,
+## right on top of the running game — no scene change, the
 ## 3D keeps running behind it. The popup holds the camera-inversion toggles
 ## and a close button. While it is open Settings.ui_open is true and
 ## player.gd / main.gd ignore look, move and key input; on PC the pointer is
@@ -17,10 +17,12 @@ extends CanvasLayer
 ## emulation off.
 
 const Settings := preload("res://settings.gd")
+const HudView := preload("res://hud_view.gd")
 
-const GEAR_SIZE := 52.0  # UI units; ~45+ CSS px on phones (see main.gd UI scale)
-const GEAR_MARGIN := 8.0
-const GEAR_TOP := 6.0
+const GEAR_SIZE := HudView.GEAR_SIZE  # UI units; ~45+ CSS px on phones (see main.gd UI scale)
+const GEAR_MARGIN := HudView.GEAR_MARGIN
+const GEAR_TOP := HudView.GEAR_TOP
+const POPUP_GAP := 8.0  # Between the gear and the popup panel.
 
 const COL_PANEL := Color(0.03, 0.05, 0.11, 0.97)
 const COL_EDGE := Color(0.55, 0.65, 0.88, 0.55)
@@ -29,6 +31,7 @@ const COL_GEAR_OUTLINE := Color(0.0, 0.0, 0.04, 0.7)
 
 var _gear: Control
 var _overlay: Control
+var _popup_root: Control
 var _panel: PanelContainer
 var _chk_y: CheckButton
 var _chk_x: CheckButton
@@ -61,10 +64,10 @@ func _ready() -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(dim)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_overlay.add_child(center)
+	_popup_root = Control.new()
+	_popup_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_popup_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(_popup_root)
 
 	_panel = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
@@ -74,7 +77,7 @@ func _ready() -> void:
 	sb.set_content_margin_all(20)
 	_panel.add_theme_stylebox_override("panel", sb)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(_panel)
+	_popup_root.add_child(_panel)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -122,8 +125,24 @@ func _make_toggle(parent: Control, text: String) -> CheckButton:
 func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var inset := _safe_inset(vp)
-	_gear.position = Vector2(vp.x - inset.z - GEAR_MARGIN - GEAR_SIZE,
-		inset.y + GEAR_TOP)
+	_gear.position = gear_rect(inset).position
+	_panel.reset_size()
+	_panel.position = popup_rect(vp, inset, _panel.size).position
+
+
+## Pure placement (also used by tools_shots/func_check.gd): the gear sits in
+## the top-left corner, inside the safe-area inset (left, top, right, bottom).
+static func gear_rect(inset: Vector4) -> Rect2:
+	return Rect2(inset.x + GEAR_MARGIN, inset.y + GEAR_TOP, GEAR_SIZE, GEAR_SIZE)
+
+
+## The popup hangs under the gear from its left edge, kept on screen.
+static func popup_rect(vp: Vector2, inset: Vector4, panel_size: Vector2) -> Rect2:
+	var g := gear_rect(inset)
+	return Rect2(
+		Vector2(clampf(g.position.x, 0.0, maxf(vp.x - panel_size.x, 0.0)),
+			clampf(g.end.y + POPUP_GAP, 0.0, maxf(vp.y - panel_size.y, 0.0))),
+		panel_size)
 
 
 ## Insets (left, top, right, bottom) in viewport pixels from the display's

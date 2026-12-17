@@ -63,6 +63,7 @@ Each `shots_*.tscn` renders fixed framings (clock pinned through `meteor_time_ov
 | `shots_v13` | front cloth and mask portraits |
 | `shots_v14` | mask chin framing, blink lid through the hole |
 | `shots_v15` | HUD in landscape and portrait |
+| `shots_hud63` | HUD at a given resolution; user args `NAME [touch] [popup]` -> `shots/hud63/NAME.jpg` |
 | `shots_skirt`, `shots_kimono`, `shots_ears`, `shots_mote`, `shots_fade` | before/after pairs for the skirt, kimono flutter, ears, uchumushi count, fades |
 | `check_ears` | ear base ring vs the real helmet faces |
 | `bench_skirt`, `bench_kimono` | CPU cost of the cloth updates |

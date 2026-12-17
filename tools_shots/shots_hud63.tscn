@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tools_shots/shots_hud63.gd" id="1"]
+
+[node name="ShotsHud63" type="Node"]
+script = ExtResource("1")

@@ -425,6 +425,13 @@ func _check_controls() -> void:
 		" hand=", _player.get("last_tool_hand"))
 
 
+func _settings_ui() -> Node:
+	for n in _main.get_children():
+		if n.has_method("open_popup"):
+			return n
+	return null
+
+
 func _check_hud() -> void:
 	var hud = _main.get("_hud")
 	var view = hud.get("_view") if hud != null else null
@@ -441,22 +448,45 @@ func _check_hud() -> void:
 	print("FUNC hud elevation: up=", snappedf(float(hv.elevation_of(Vector3(0, 1, 0))), 0.01),
 		" level=", snappedf(float(hv.elevation_of(Vector3(0, 0, -1))), 0.01),
 		" down=", snappedf(float(hv.elevation_of(Vector3(0, -1, 0))), 0.01))
+	# Gear tap area: a touch on the top-left gear is claimed by the settings
+	# layer (so it never reaches the look/move zones); a point away from the gear is not.
+	var sui0 := _settings_ui()
+	var vp_t := get_viewport().get_visible_rect().size
+	var gr: Rect2 = sui0.call("gear_rect", Vector4.ZERO)
+	var gear_pos: Vector2 = sui0.get("_gear").position
+	sui0.call("_input", _touch(7, gr.get_center(), true))
+	var claimed_gear: bool = (sui0.get("_touch_ids") as Dictionary).has(7)
+	sui0.call("_input", _touch(7, gr.get_center(), false))
+	sui0.call("_input", _touch(8, Vector2(gr.end.x + 400.0, 32.0), true))
+	var claimed_old: bool = (sui0.get("_touch_ids") as Dictionary).has(8)
+	sui0.call("_input", _touch(8, Vector2(gr.end.x + 400.0, 32.0), false))
+	print("FUNC hud gear tap: control_at_gear_rect=", gear_pos == gr.position, " claimed_top_left=", claimed_gear,
+		" claimed_elsewhere_top=", claimed_old, " (viewport ", vp_t, ")")
 	# Layout: the four HUD blocks must never overlap, either way up.
 	for vp in [Vector2(1280, 720), Vector2(720, 1280), Vector2(800, 360),
 			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:
 		var r: Dictionary = view.call("layout_rects", vp)
-		# The settings gear (settings_ui.gd: 52 units, 8 from the right edge,
-		# 6 from the top) is part of the layout too.
-		r["gear"] = Rect2(vp.x - 8.0 - 52.0, 6.0, 52.0, 52.0)
+		# The settings gear is part of layout_rects (top-left); the actual
+		# gear control (settings_ui.gd) must sit on that same rect, and the
+		# popup panel must stay on screen and clear of the gear.
+		var sui := _settings_ui()
+		var gear_same: bool = sui.call("gear_rect", Vector4.ZERO) == r["gear"]
+		var pop: Rect2 = sui.call("popup_rect", vp, Vector4.ZERO, sui.get("_panel").get_combined_minimum_size())
+		var popup_ok := Rect2(Vector2.ZERO, vp).encloses(pop) and not pop.intersects(r["gear"] as Rect2)
+		# Opening the popup dims the HUD, so the popup only has to be on screen
+		# and clear of the gear (it is not checked against the other blocks).
 		# Operation cheat-sheet (help_view.gd), both input kinds.
 		var hv_node = hud.get("_help_view")
 		var keys := ["htape", "vtape", "minimap", "meters", "gear", "help"]
+		var in_screen := true
+		for k in ["htape", "vtape", "minimap", "meters", "gear"]:
+			in_screen = in_screen and Rect2(Vector2.ZERO, vp).encloses(r[k] as Rect2)
 		hv_node.set("esc", true)  # worst case: the Esc item is shown
 		var help_ok := true
 		var overlaps := false
 		for tch in [false, true]:
 			hv_node.set("touch", tch)
-			var hr2: Rect2 = hv_node.call("layout", vp, r["minimap"])
+			var hr2: Rect2 = hv_node.call("layout", vp)
 			r["help"] = hr2
 			help_ok = help_ok and Rect2(Vector2.ZERO, vp).encloses(hr2)
 			for i in keys.size():
@@ -466,7 +496,7 @@ func _check_hud() -> void:
 		hv_node.set("touch", false)
 		hv_node.set("esc", false)
 		print("FUNC hud layout ", int(vp.x), "x", int(vp.y), ": overlaps=", overlaps,
-			" help_in_screen=", help_ok, " help=", r["help"], " htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"])
+			" gear_same=", gear_same, " popup=", pop, " popup_ok=", popup_ok, " help_in_screen=", help_ok, " blocks_in_screen=", in_screen, " help=", r["help"], " htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"], " gear=", r["gear"], " meters=", r["meters"])
 	# Live feed: after a second of play the view must hold the rock's
 	# position, all 9 debris rocks for the minimap, and finite angles.
 	# The rock is still easing off its burn-test drift here and the
@@ -517,17 +547,20 @@ func _check_hud() -> void:
 		print("FUNC hud msg width: ", pr.replace("\n", " / "), " lines=", pr.split("\n").size(),
 			" widest=", snappedf(widest, 1.0), " fits=", widest <= 250.0 and pr.split("\n").size() <= 2)
 	var box_r := Rect2(root_box.position, root_box.size)
+	var HudViewRef = load("res://hud_view.gd")
 	for vp2 in [Vector2(1280, 720), Vector2(720, 1280), Vector2(800, 360),
 			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:
 		var rr: Dictionary = view.call("layout_rects", vp2)
-		rr["gear"] = Rect2(vp2.x - 8.0 - 52.0, 6.0, 52.0, 52.0)
-		rr["help"] = hud.get("_help_view").call("layout", vp2, rr["minimap"])
+		box_r.position = (rr["text"] as Rect2).position
+		var text_in: bool = Rect2(Vector2.ZERO, vp2).encloses(box_r) and box_r.size.x <= HudViewRef.TEXT_W and box_r.size.y <= HudViewRef.TEXT_H
+		rr["gear"] = view.call("layout_rects", vp2)["gear"]
+		rr["help"] = hud.get("_help_view").call("layout", vp2)
 		var hit := []
 		for k in ["htape", "vtape", "minimap", "meters", "gear", "help"]:
 			if box_r.intersects(rr[k] as Rect2):
 				hit.append(k)
 		print("FUNC hud text column ", int(vp2.x), "x", int(vp2.y), ": rect=", box_r,
-			" clear=", hit.is_empty(), " hits=", hit)
+			" in_screen_and_within_reserved=", text_in, " clear=", hit.is_empty(), " hits=", hit)
 	var vp_now := get_viewport().get_visible_rect().size
 	if vp_now.x < 200.0:
 		print("FUNC hud help: skipped (dummy headless viewport ", vp_now, ")")

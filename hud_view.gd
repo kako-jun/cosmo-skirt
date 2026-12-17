@@ -6,7 +6,8 @@ extends Control
 ##   - top edge:    a long horizontal direction tape (compass grammar)
 ##   - right edge:  a vertical direction tape (aviation altitude-tape
 ##                  grammar), centred on the right edge
-##   - bottom-left: a radar-style minimap (inner side up)
+##   - top-right:   a radar-style minimap (inner side up)
+##   - top-left:    the settings gear (settings_ui.gd), meters below it
 ##   - left edge:   air / potato-gas meter bars (the numeric labels
 ##                  live in hud.gd, the bars are drawn here)
 ##
@@ -17,6 +18,12 @@ extends Control
 
 const MAP_SIZE := 150.0
 const MAP_SIZE_COMPACT := 96.0  # Short landscape screens (see layout_rects).
+const MAP_SIZE_NARROW := 112.0  # Portrait phones (width under 480).
+const TEXT_W := 250.0  # Status text column (hud.gd): width, and height of mode + 2 lines.
+const TEXT_H := 82.0
+const GEAR_SIZE := 52.0  # Settings gear tap area, UI units (settings_ui.gd).
+const GEAR_MARGIN := 8.0
+const GEAR_TOP := 6.0
 const MAP_RANGE := 48.0  # Metres from the player to the minimap rim.
 const METER_COL_W := 22.0
 const METER_GAP := 8.0
@@ -87,20 +94,32 @@ func _lerp_deg(a: float, b: float, w: float) -> float:
 ## can assert the elements never collide, in either orientation.
 func layout_rects(vp: Vector2) -> Dictionary:
 	# Compact = a landscape screen with little height (phone on its side):
-	# the minimap shrinks and moves to the bottom-right, under the vertical
-	# tape, so the left column (status + meters) keeps its room.
+	# the minimap shrinks. The bottom corners are always left empty.
 	var compact := vp.x > vp.y and vp.y < 480.0
-	var htape_w := clampf(vp.x - 340.0, 220.0, 620.0)
-	var htape := Rect2((vp.x - htape_w) * 0.5, 6.0, htape_w, 40.0)
+	var gear := Rect2(GEAR_MARGIN, GEAR_TOP, GEAR_SIZE, GEAR_SIZE)
+	var msize := MAP_SIZE_COMPACT if compact else (MAP_SIZE_NARROW if vp.x < 480.0 else MAP_SIZE)
+	var minimap := Rect2(vp.x - 16.0 - msize, 6.0, msize, msize)
+	# The top tape sits in the strip between the gear and the minimap,
+	# centred on the screen when it fits there.
+	var strip_l := gear.end.x + 10.0
+	var strip_r := minimap.position.x - 10.0
+	var htape_w := clampf(vp.x - 340.0, 150.0, 620.0)
+	htape_w = minf(htape_w, strip_r - strip_l)
+	var htape_x := clampf((vp.x - htape_w) * 0.5, strip_l, strip_r - htape_w)
+	var htape := Rect2(htape_x, 6.0, htape_w, 40.0)
+	# The vertical tape is centred on the right edge, below the minimap.
 	var vtape_h := (110.0 if compact else clampf(vp.y * 0.38, 150.0, 280.0))
-	var vtape := Rect2(vp.x - 54.0, (vp.y - vtape_h) * 0.5, 44.0, vtape_h)
-	var msize := MAP_SIZE_COMPACT if compact else MAP_SIZE
-	var minimap := Rect2(16.0, vp.y - 16.0 - msize, msize, msize)
-	if compact:
-		minimap.position.x = vp.x - 16.0 - msize
-	# Fixed top-left, left of the text column (hud.gd shifts it to meters.end.x).
-	var meters := Rect2(16.0, 46.0, METER_W, METER_BAR_H + 30.0)
-	return {"htape": htape, "vtape": vtape, "minimap": minimap, "meters": meters}
+	var vtape_y := maxf((vp.y - vtape_h) * 0.5, minimap.end.y + 8.0)
+	var vtape := Rect2(vp.x - 54.0, vtape_y, 44.0, vtape_h)
+	# Top-left under the gear, left of the text column (hud.gd shifts it to meters.end.x).
+	var meters := Rect2(16.0, gear.end.y + 8.0, METER_W, METER_BAR_H + 30.0)
+	# The status text column sits right of the meters, level with them; where
+	# the minimap reaches over it (narrow portrait) it moves below the minimap.
+	var text := Rect2(meters.end.x + 14.0, meters.position.y, TEXT_W, TEXT_H)
+	if text.end.x + 10.0 > minimap.position.x:
+		text.position.y = maxf(text.position.y, minimap.end.y + 8.0)
+	return {"gear": gear, "htape": htape, "vtape": vtape, "minimap": minimap,
+		"meters": meters, "text": text}
 
 
 func _process(delta: float) -> void:

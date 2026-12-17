@@ -34,12 +34,14 @@ func _ready() -> void:
 	add_child(_view)
 
 	var root := VBoxContainer.new()
-	# Right of the fixed top-left meter bars (hud_view.layout_rects).
-	root.position = Vector2(16.0 + HudView.METER_W + 14.0, 60)
+	# Right of the fixed top-left meter bars, level with them, under the gear
+	# (hud_view.layout_rects).
+	get_viewport().size_changed.connect(_place_text)
 	root.add_theme_constant_override("separation", 3)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	_root_box = root
+	_place_text()
 
 	_mode_label = _make_label(root, 17)
 	_mode_label.custom_minimum_size = Vector2(250, 0)
@@ -97,6 +99,13 @@ func _make_label(parent: Control, size: int) -> Label:
 	return l
 
 
+## The status column follows hud_view.layout_rects()["text"].
+func _place_text() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var text: Rect2 = (_view.call("layout_rects", vp) as Dictionary)["text"]
+	_root_box.position = text.position
+
+
 ## Called by main.gd once the world exists.
 func bind(player: Node3D, asteroid: Node3D) -> void:
 	_player = player
@@ -106,8 +115,7 @@ func bind(player: Node3D, asteroid: Node3D) -> void:
 ## Screen rect the cheat-sheet occupies (for the overlap checks).
 func help_rect() -> Rect2:
 	var vp := get_viewport().get_visible_rect().size
-	var map: Rect2 = (_view.call("layout_rects", vp) as Dictionary)["minimap"]
-	return _help_view.call("layout", vp, map)
+	return _help_view.call("layout", vp)
 
 
 func _process(delta: float) -> void:

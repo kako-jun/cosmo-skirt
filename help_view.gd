@@ -3,8 +3,7 @@ extends Control
 ## words only, no sentences. Key caps are line-art key tops, the mouse and
 ## the touch screen are small line glyphs (1.8 px single-colour strokes with
 ## a thin dark under-stroke, no boxes — same style as the meters). Anchored
-## to the bottom-right corner (left of the minimap when that sits in the
-## corner, in compact layout); rows grow upward. The layout is a pure
+## to the bottom-right corner; rows grow upward. The layout is a pure
 ## function of the viewport so func_check.gd can assert it never overlaps
 ## other HUD parts.
 
@@ -146,22 +145,16 @@ func _row_w(row: Array, font: Font) -> float:
 	return w
 
 
-## x = left bound, y = right bound of the free strip beside the minimap.
-func _avail(vp: Vector2, map: Rect2) -> Vector2:
-	var left := MARGIN
-	var right := vp.x - MARGIN
-	if map.position.x < vp.x * 0.5:
-		left = map.end.x + 24.0
-	else:
-		right = map.position.x - 24.0
-	return Vector2(left, right)
+## x = left bound, y = right bound of the strip the sheet may use.
+func _avail(vp: Vector2) -> Vector2:
+	return Vector2(MARGIN, vp.x - MARGIN)
 
 
-## Bounding rect of the sheet for a viewport; `map` is the minimap rect.
-func layout(vp: Vector2, map: Rect2) -> Rect2:
+## Bounding rect of the sheet for a viewport.
+func layout(vp: Vector2) -> Rect2:
 	_use_requested = true
 	var font := get_theme_default_font()
-	var lr := _avail(vp, map)
+	var lr := _avail(vp)
 	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
 	var widest := 0.0
 	for r in rows:
@@ -176,8 +169,7 @@ func _draw() -> void:
 	if vp.x < 10.0 or vp.y < 10.0:
 		return
 	var font := get_theme_default_font()
-	var map: Rect2 = (get_parent().get("_view").call("layout_rects", vp) as Dictionary)["minimap"]
-	var lr := _avail(vp, map)
+	var lr := _avail(vp)
 	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
 	var top := vp.y - BOTTOM - ROW_H * rows.size()
 	var items := _items()
