@@ -1,0 +1,256 @@
+extends Control
+## Cosmo Skirt — operation cheat-sheet (Issue #53): icons and a few short
+## words only, no sentences. Key caps are line-art key tops, the mouse and
+## the touch screen are small line glyphs (1.8 px single-colour strokes with
+## a thin dark under-stroke, no boxes — same style as the meters). Anchored
+## to the bottom-right corner (left of the minimap when that sits in the
+## corner, in compact layout); rows grow upward. The layout is a pure
+## function of the viewport so func_check.gd can assert it never overlaps
+## other HUD parts.
+
+const FONT_PX := 15
+const CAP_H := 22.0
+const ROW_H := 28.0
+const ICON_GAP := 5.0
+const ITEM_GAP := 14.0
+const MARGIN := 16.0
+const BOTTOM := 10.0
+const INK := Color(0.93, 0.95, 1.0, 0.95)
+const SHADE := Color(0.0, 0.0, 0.04, 0.7)
+
+## icon = "cap:<text>" | "mouse" | "touch_move" | "touch_look" | "touch_tool".
+const ITEMS_KEYS := [
+	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上昇"], ["cap:C", "下降"],
+	["cap:Shift", "ダッシュ"], ["cap:Q", "シフト"], ["cap:E", "コケ"],
+	["cap:F", "芋"], ["cap:G", "星"], ["cap:V", "視点切替"],
+]
+## Shown only while the mouse is captured (the gear cannot be reached then).
+const ITEM_ESC := ["cap:Esc", "解除"]
+const ITEMS_TOUCH := [
+	["touch_move", "移動"], ["touch_look", "視点"], ["touch_tool", "道具"],
+]
+
+const FADE := 0.2  # Same crossfade time as the other HUD text (Issue #50).
+
+## Requested state. The drawn state (`_shown_*`) follows it through a short
+## fade out / swap / fade in, so the sheet never pops.
+var touch := false:
+	set(v):
+		if touch != v:
+			touch = v
+			_request_swap()
+
+## True while the pointer is locked to the game; layout checks force it on.
+var esc := false:
+	set(v):
+		if esc != v:
+			esc = v
+			_request_swap()
+
+var _shown_touch := false
+var _shown_esc := false
+var _tween: Tween
+
+
+func _ready() -> void:
+	_shown_touch = touch
+	_shown_esc = esc
+
+
+## What is drawn depends on the touch flag, and on esc only without touch.
+static func _look(t: bool, e: bool) -> int:
+	return 0 if t else (2 if e else 1)
+
+
+func _request_swap() -> void:
+	var same := _look(touch, esc) == _look(_shown_touch, _shown_esc)
+	var running := _tween != null and _tween.is_running()
+	if not is_visible_in_tree() or (same and not running):
+		_shown_touch = touch
+		_shown_esc = esc
+		return
+	if same:
+		# The request went back to what is on screen mid-fade: just fade
+		# back in from the current alpha, no extra blink.
+		_tween.kill()
+		_tween = create_tween()
+		_tween.tween_property(self, "modulate:a", 1.0, FADE * 0.5)
+		return
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_tween = create_tween()
+	_tween.tween_property(self, "modulate:a", 0.0, FADE * 0.5)
+	_tween.tween_callback(_apply_shown)
+	_tween.tween_property(self, "modulate:a", 1.0, FADE * 0.5)
+
+
+func _apply_shown() -> void:
+	_shown_touch = touch
+	_shown_esc = esc
+	queue_redraw()
+
+
+func _process(_delta: float) -> void:
+	var cap := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if cap != esc:
+		esc = cap
+
+
+var _use_requested := false
+
+
+func _items() -> Array:
+	var t := touch if _use_requested else _shown_touch
+	var e := esc if _use_requested else _shown_esc
+	if t:
+		return ITEMS_TOUCH
+	return ITEMS_KEYS + [ITEM_ESC] if e else ITEMS_KEYS
+
+
+func _icon_w(icon: String, font: Font) -> float:
+	if icon.begins_with("cap:"):
+		return font.get_string_size(icon.substr(4), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14.0
+	if icon.begins_with("touch_"):
+		return 30.0
+	return 16.0
+
+
+func _item_w(item: Array, font: Font) -> float:
+	return _icon_w(item[0], font) + ICON_GAP \
+		+ font.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x
+
+
+func _rows(width: float, font: Font) -> Array:
+	var rows: Array = []
+	var cur: Array = []
+	var cur_w := 0.0
+	var items := _items()
+	for i in items.size():
+		var w := _item_w(items[i], font)
+		if not cur.is_empty() and cur_w + ITEM_GAP + w > width:
+			rows.append(cur)
+			cur = []
+			cur_w = 0.0
+		cur_w += (ITEM_GAP if not cur.is_empty() else 0.0) + w
+		cur.append(i)
+	if not cur.is_empty():
+		rows.append(cur)
+	return rows
+
+
+func _row_w(row: Array, font: Font) -> float:
+	var w := 0.0
+	var items := _items()
+	for k in row.size():
+		w += _item_w(items[row[k]], font) + (ITEM_GAP if k > 0 else 0.0)
+	return w
+
+
+## x = left bound, y = right bound of the free strip beside the minimap.
+func _avail(vp: Vector2, map: Rect2) -> Vector2:
+	var left := MARGIN
+	var right := vp.x - MARGIN
+	if map.position.x < vp.x * 0.5:
+		left = map.end.x + 24.0
+	else:
+		right = map.position.x - 24.0
+	return Vector2(left, right)
+
+
+## Bounding rect of the sheet for a viewport; `map` is the minimap rect.
+func layout(vp: Vector2, map: Rect2) -> Rect2:
+	_use_requested = true
+	var font := get_theme_default_font()
+	var lr := _avail(vp, map)
+	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
+	var widest := 0.0
+	for r in rows:
+		widest = maxf(widest, _row_w(r, font))
+	var h := ROW_H * rows.size()
+	_use_requested = false
+	return Rect2(lr.y - widest, vp.y - BOTTOM - h, widest, h)
+
+
+func _draw() -> void:
+	var vp := size
+	if vp.x < 10.0 or vp.y < 10.0:
+		return
+	var font := get_theme_default_font()
+	var map: Rect2 = (get_parent().get("_view").call("layout_rects", vp) as Dictionary)["minimap"]
+	var lr := _avail(vp, map)
+	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
+	var top := vp.y - BOTTOM - ROW_H * rows.size()
+	var items := _items()
+	for ri in rows.size():
+		var row: Array = rows[ri]
+		var x := lr.y - _row_w(row, font)
+		var cy := top + ROW_H * ri + ROW_H * 0.5
+		for idx in row:
+			var item: Array = items[idx]
+			var iw := _icon_w(item[0], font)
+			_draw_icon(item[0], Vector2(x, cy), iw, font)
+			var tx := x + iw + ICON_GAP
+			var base := Vector2(tx, cy + FONT_PX * 0.36)
+			draw_string_outline(font, base, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, 5, SHADE)
+			draw_string(font, base, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, INK)
+			x = tx + font.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x + ITEM_GAP
+
+
+func _line(a: Vector2, b: Vector2) -> void:
+	draw_line(a, b, SHADE, 4.4, true)
+	draw_line(a, b, INK, 1.8, true)
+
+
+func _rrect(r: Rect2, radius: float) -> void:
+	# Rounded outline from lines and arcs (no filled box).
+	var pts := PackedVector2Array()
+	var corners := [
+		[Vector2(r.end.x - radius, r.position.y + radius), -PI * 0.5],
+		[Vector2(r.end.x - radius, r.end.y - radius), 0.0],
+		[Vector2(r.position.x + radius, r.end.y - radius), PI * 0.5],
+		[Vector2(r.position.x + radius, r.position.y + radius), PI],
+	]
+	for c in corners:
+		for k in 5:
+			var a: float = c[1] + (PI * 0.5) * float(k) / 4.0
+			pts.append(c[0] + Vector2(cos(a), sin(a)) * radius)
+	pts.append(pts[0])
+	draw_polyline(pts, SHADE, 4.4, true)
+	draw_polyline(pts, INK, 1.8, true)
+
+
+func _draw_icon(icon: String, c: Vector2, w: float, font: Font) -> void:
+	if icon.begins_with("cap:"):
+		var cap := Rect2(c.x, c.y - CAP_H * 0.5, w, CAP_H)
+		# A faint dark key top keeps the letters readable on a bright scene.
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.0, 0.0, 0.04, 0.5)
+		fill.set_corner_radius_all(4)
+		fill.anti_aliasing = true
+		draw_style_box(fill, cap)
+		_rrect(cap, 4.0)
+		var p := Vector2(c.x, c.y + 4.5)
+		draw_string_outline(font, p, icon.substr(4), HORIZONTAL_ALIGNMENT_CENTER, w, 13, 2, SHADE)
+		draw_string(font, p, icon.substr(4), HORIZONTAL_ALIGNMENT_CENTER, w, 13, INK)
+	elif icon == "mouse":
+		_rrect(Rect2(c.x + 1.0, c.y - 10.0, 14.0, 20.0), 6.0)
+		_line(Vector2(c.x + 8.0, c.y - 10.0), Vector2(c.x + 8.0, c.y - 2.0))
+		_line(Vector2(c.x + 1.0, c.y - 2.0), Vector2(c.x + 15.0, c.y - 2.0))
+	else:
+		# Touch screen glyphs: move / look tint the touched half of the
+		# screen; the tool glyph is untinted with two fingers and a long
+		# downward stroke, so the three read as different shapes.
+		var r := Rect2(c.x + 1.0, c.y - 11.0, 28.0, 22.0)
+		var mid := c.x + 15.0
+		if icon != "touch_tool":
+			var hx := r.position.x if icon == "touch_move" else mid
+			draw_rect(Rect2(hx, r.position.y, 14.0, 22.0), Color(INK.r, INK.g, INK.b, 0.9))
+		_rrect(r, 3.0)
+		if icon == "touch_tool":
+			draw_circle(Vector2(mid - 3.5, c.y - 6.0), 2.0, INK)
+			draw_circle(Vector2(mid + 3.5, c.y - 6.0), 2.0, INK)
+			_line(Vector2(mid, c.y - 3.0), Vector2(mid, c.y + 8.0))
+			_line(Vector2(mid - 4.0, c.y + 4.0), Vector2(mid, c.y + 8.0))
+			_line(Vector2(mid + 4.0, c.y + 4.0), Vector2(mid, c.y + 8.0))
+		else:
+			_line(Vector2(mid, r.position.y), Vector2(mid, r.end.y))

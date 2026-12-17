@@ -15,15 +15,12 @@ const HudView := preload("res://hud_view.gd")
 
 var _mode_label: Label
 var _status_label: Label
-var _help_label: Label
+var _help_view: Control
 var _root_box: VBoxContainer
 var _view: Control
 var _touch_ui := false
-var _help_keys := ""
 const TOUCH_REPLAY_MSEC := 500  # Mouse events this soon after a touch are its replay.
-const HELP_KEYS_SHORT := "WASD=移動 / マウス=視点 / Space=上昇 / Shift=ダッシュ / E=コケ / F=芋 / G=ガス / V=視点切替"
-const HELP_MAX_LINES := 4
-const HELP_TOUCH := "左半分ドラッグ=移動 / 右半分ドラッグ=視点 / 2本指↓スワイプ=その手の道具"
+const HelpView := preload("res://help_view.gd")
 
 var _player: Node3D
 var _asteroid: Node3D
@@ -58,21 +55,15 @@ func _ready() -> void:
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label.text = "[E]岩に近づいて、コケを送り込もう。"
 
-	# Cheat-sheet along the bottom, right of the minimap. Its rect is
-	# fitted to the viewport in _layout_help() so the text wraps
-	# inside the screen in portrait too, instead of running off-edge.
-	_help_label = Label.new()
-	# Hint text follows the LAST input kind (touch vs key/mouse), so a
+	# Cheat-sheet (icons + short words, help_view.gd) in the bottom-right
+	# corner. It follows the LAST input kind (touch vs key/mouse), so a
 	# touch-capable laptop still gets the key list. Start from the device.
 	_touch_ui = DisplayServer.is_touchscreen_available()
-	_help_label.text = "操作: 左スティック・WASD=移動 / 右スティック・マウス=視点 / Space・C=上昇・下降（地面では Space=ジャンプ）\nShift=ダッシュ / Q・右クリック=シフト（狙った点へ瞬間移動、芋ガス5消費） / タッチ: 左半分ドラッグ=移動、右半分ドラッグ=視点、2本指↓スワイプ=その手の道具\nV=一人称・三人称 切替 / E=コケを送る / F=芋を植える（空気30以上） / G=芋ガスで星を動かす（ガス20消費） / Esc=マウス解放"
-	_help_keys = _help_label.text
-	_help_label.add_theme_font_size_override("font_size", 15)
-	_apply_hint()
-	_help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_help_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_help_label)
-	_layout_help()  # Fit it now, not at the first 10 Hz tick.
+	_help_view = HelpView.new()
+	_help_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_help_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_view.set("touch", _touch_ui)
+	add_child(_help_view)
 
 	set_stats(0.0, 0.0)
 
@@ -95,15 +86,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _apply_hint() -> void:
-	# The full key list is ~330 chars: on a short or narrow screen it would
-	# run into the status / meters, so those get the short form.
-	var vp := get_viewport().get_visible_rect().size
-	var t := HELP_TOUCH
-	if not _touch_ui:
-		t = HELP_KEYS_SHORT if (vp.y < 480.0 or vp.x < 600.0) else _help_keys
-	if _help_label.text != t:
-		_help_label.text = t
-	_layout_help()
+	_help_view.set("touch", _touch_ui)
 
 
 func _make_label(parent: Control, size: int) -> Label:
@@ -120,28 +103,11 @@ func bind(player: Node3D, asteroid: Node3D) -> void:
 	_asteroid = asteroid
 
 
-## Fit the cheat-sheet to the space right of the minimap: measure the
-## wrapped height at the available width and anchor it to the bottom.
-func _layout_help() -> void:
+## Screen rect the cheat-sheet occupies (for the overlap checks).
+func help_rect() -> Rect2:
 	var vp := get_viewport().get_visible_rect().size
-	# Stay clear of the minimap, which is bottom-left (or bottom-right when
-	# compact; see hud_view.layout_rects).
 	var map: Rect2 = (_view.call("layout_rects", vp) as Dictionary)["minimap"]
-	var left := 16.0
-	var right := vp.x - 16.0
-	if map.position.x < vp.x * 0.5:
-		left = map.end.x + 12.0
-	else:
-		right = map.position.x - 12.0
-	var w := maxf(right - left, 120.0)
-	# Let the label measure its own wrapped height (the real font, whatever
-	# it is) instead of a separately measured guess.
-	_help_label.max_lines_visible = HELP_MAX_LINES
-	_help_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_help_label.size = Vector2(w, 0.0)
-	var h := _help_label.get_combined_minimum_size().y + 2.0
-	_help_label.position = Vector2(left, vp.y - 10.0 - h)
-	_help_label.size = Vector2(w, h)
+	return _help_view.call("layout", vp, map)
 
 
 func _process(delta: float) -> void:
@@ -185,9 +151,33 @@ func set_stats(air: float, gas: float) -> void:
 		_view.set("gas", gas)
 
 
+const TEXT_FADE := 0.2  # Issue #50: text changes crossfade, never pop.
+var _text_tweens: Dictionary = {}
+
+
+## Fade the label out, swap its text, fade back in. Repeated calls with
+## the same text do nothing; a newer text replaces a pending one.
+func _swap_text(label: Label, text: String) -> void:
+	var pending: Variant = _text_tweens.get(label)
+	if pending != null and (pending as Dictionary)["text"] == text:
+		return
+	if pending == null and label.text == text:
+		return
+	if pending != null:
+		(pending as Dictionary)["text"] = text  # The running tween will use it.
+		return
+	var st := {"text": text}
+	_text_tweens[label] = st
+	var tw := create_tween()
+	tw.tween_property(label, "modulate:a", 0.0, TEXT_FADE * 0.5)
+	tw.tween_callback(func() -> void: label.text = st["text"])
+	tw.tween_property(label, "modulate:a", 1.0, TEXT_FADE * 0.5)
+	tw.tween_callback(func() -> void: _text_tweens.erase(label))
+
+
 func set_mode(text: String) -> void:
-	_mode_label.text = text
+	_swap_text(_mode_label, text)
 
 
 func set_status(text: String) -> void:
-	_status_label.text = text
+	_swap_text(_status_label, text)

@@ -95,8 +95,10 @@ func _run() -> void:
 	_player.call("set_face_variant", 0)
 	print("FUNC face variants: girl_locks=", girl_ok, " monster_horns=", monster_ok)
 	_player.call("_set_eyes_closed", true)
+	await _wait_phys(0.15)  # The lid wash fades in over BLINK_FADE (Issue #50).
 	var lid_on: bool = _player.get("_lid").visible
 	_player.call("_set_eyes_closed", false)
+	await _wait_phys(0.15)
 	print("FUNC blink lid: visible_when_closed=", lid_on,
 		" hidden_when_open=", not _player.get("_lid").visible)
 	var thruster: StandardMaterial3D = _player.get("_thruster_mat")
@@ -446,14 +448,25 @@ func _check_hud() -> void:
 		# The settings gear (settings_ui.gd: 52 units, 8 from the right edge,
 		# 6 from the top) is part of the layout too.
 		r["gear"] = Rect2(vp.x - 8.0 - 52.0, 6.0, 52.0, 52.0)
-		var keys := ["htape", "vtape", "minimap", "meters", "gear"]
+		# Operation cheat-sheet (help_view.gd), both input kinds.
+		var hv_node = hud.get("_help_view")
+		var keys := ["htape", "vtape", "minimap", "meters", "gear", "help"]
+		hv_node.set("esc", true)  # worst case: the Esc item is shown
+		var help_ok := true
 		var overlaps := false
-		for i in keys.size():
-			for j in range(i + 1, keys.size()):
-				if (r[keys[i]] as Rect2).intersects(r[keys[j]] as Rect2):
-					overlaps = true
+		for tch in [false, true]:
+			hv_node.set("touch", tch)
+			var hr2: Rect2 = hv_node.call("layout", vp, r["minimap"])
+			r["help"] = hr2
+			help_ok = help_ok and Rect2(Vector2.ZERO, vp).encloses(hr2)
+			for i in keys.size():
+				for j in range(i + 1, keys.size()):
+					if (r[keys[i]] as Rect2).intersects(r[keys[j]] as Rect2):
+						overlaps = true
+		hv_node.set("touch", false)
+		hv_node.set("esc", false)
 		print("FUNC hud layout ", int(vp.x), "x", int(vp.y), ": overlaps=", overlaps,
-			" htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"])
+			" help_in_screen=", help_ok, " help=", r["help"], " htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"])
 	# Live feed: after a second of play the view must hold the rock's
 	# position, all 9 debris rocks for the minimap, and finite angles.
 	# The rock is still easing off its burn-test drift here and the
@@ -475,8 +488,7 @@ func _check_hud() -> void:
 		await get_tree().process_frame
 	var root_box = hud.get("_root_box")
 	# The text column (measured with a 2-line mode + 2-line message) must
-	# clear every other HUD block in every layout, incl. the bottom band
-	# where the cheat-sheet lives.
+	# clear every other HUD block in every layout, incl. the cheat-sheet.
 	hud.call("set_mode", "状態: 地面モード（透明な地面を歩行中）を長めにして折り返しを確かめる")
 	for i in 3:
 		await get_tree().process_frame
@@ -485,21 +497,17 @@ func _check_hud() -> void:
 			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:
 		var rr: Dictionary = view.call("layout_rects", vp2)
 		rr["gear"] = Rect2(vp2.x - 8.0 - 52.0, 6.0, 52.0, 52.0)
-		rr["help_band"] = Rect2(0.0, vp2.y - 110.0, vp2.x, 110.0)
+		rr["help"] = hud.get("_help_view").call("layout", vp2, rr["minimap"])
 		var hit := []
-		for k in ["htape", "vtape", "minimap", "meters", "gear", "help_band"]:
+		for k in ["htape", "vtape", "minimap", "meters", "gear", "help"]:
 			if box_r.intersects(rr[k] as Rect2):
 				hit.append(k)
 		print("FUNC hud text column ", int(vp2.x), "x", int(vp2.y), ": rect=", box_r,
 			" clear=", hit.is_empty(), " hits=", hit)
-	var help_label = hud.get("_help_label")
 	var vp_now := get_viewport().get_visible_rect().size
 	if vp_now.x < 200.0:
-		# Headless runs use a 64x64 dummy window; the fit math is
-		# verified visually in the portrait screenshot instead.
 		print("FUNC hud help: skipped (dummy headless viewport ", vp_now, ")")
 	else:
-		var hr := Rect2(help_label.position, help_label.size)
+		var hr: Rect2 = hud.call("help_rect")
 		print("FUNC hud help: rect=", hr, " viewport=", vp_now,
-			" within=", hr.position.x >= 0.0 and hr.position.y >= 0.0
-				and hr.end.x <= vp_now.x + 1.0 and hr.end.y <= vp_now.y + 1.0)
+			" within=", Rect2(Vector2.ZERO, vp_now).grow(1.0).encloses(hr))

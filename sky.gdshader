@@ -46,15 +46,15 @@ const float GIANT_PERIOD = 600.0;
 const vec3 COMET_S = vec3(-0.62, 0.38, -0.68);
 const vec3 COMET_V = vec3(0.85, -0.30, 0.35);
 const float COMET_LEN = 1.7;      // Long travel across the sky.
-const float COMET_PERIOD = 47.0;  // Seconds between visits.
-const float COMET_DUR = 13.0;     // Seconds on screen per visit.
+const float COMET_PERIOD = 100.0; // Seconds between visits (Issue #50: slower, rarer).
+const float COMET_DUR = 26.0;     // Seconds on screen per visit.
 
 // Meteor slot 0 (also deterministic; the harness aims at this one).
 const vec3 MET0_S = vec3(0.30, 0.62, -0.72);
 const vec3 MET0_V = vec3(-0.85, -0.35, 0.15);
 const float MET0_LEN = 0.55;
-const float MET0_DUR = 1.15;
-const float MET0_PERIOD = 6.5;
+const float MET0_DUR = 3.6;  // Issue #50: unhurried, eased in and out.
+const float MET0_PERIOD = 17.0;
 
 float hash13(vec3 p3) {
 	p3 = fract(p3 * 0.1031);
@@ -279,6 +279,7 @@ vec3 meteor(vec3 d, float t, vec3 s_raw, vec3 v_raw, float len, float dur, float
 	float lat = exp(-dist * dist / (width * width));
 	float trail = exp(-behind * (3.0 / len));
 	float env = sin(3.14159 * prog); // Fade in/out over the flight.
+	env = env * env;                 // Squared: eased, no visible onset.
 	float hd = length(d - normalize(s + v * uh));
 	float head = exp(-hd * hd / (width * width * 4.0)) * 1.6;
 	return vec3(0.82, 0.92, 1.0) * (lat * trail * 0.75 + head) * env * bright;
@@ -287,9 +288,9 @@ vec3 meteor(vec3 d, float t, vec3 s_raw, vec3 v_raw, float len, float dur, float
 vec3 meteors(vec3 d, float t) {
 	vec3 col = vec3(0.0);
 	col += meteor(d, t, MET0_S, MET0_V, MET0_LEN, MET0_DUR, MET0_PERIOD, 0.0, 0.0045, 1.20);
-	col += meteor(d, t, vec3(-0.55, 0.45, -0.70), vec3(0.75, -0.50, 0.10), 0.50, 1.00, 8.0, 3.1, 0.0040, 1.00);
-	col += meteor(d, t, vec3(0.05, 0.15, -0.99), vec3(-0.40, -0.85, 0.05), 0.62, 1.30, 9.5, 5.7, 0.0050, 0.90);
-	col += meteor(d, t, vec3(-0.15, 0.75, -0.65), vec3(0.90, 0.15, -0.20), 0.48, 0.95, 7.3, 1.8, 0.0038, 1.10);
+	col += meteor(d, t, vec3(-0.55, 0.45, -0.70), vec3(0.75, -0.50, 0.10), 0.50, 3.2, 21.0, 6.1, 0.0040, 1.00);
+	col += meteor(d, t, vec3(0.05, 0.15, -0.99), vec3(-0.40, -0.85, 0.05), 0.62, 4.0, 25.0, 13.7, 0.0050, 0.90);
+	col += meteor(d, t, vec3(-0.15, 0.75, -0.65), vec3(0.90, 0.15, -0.20), 0.48, 3.0, 19.0, 2.8, 0.0038, 1.10);
 	return col;
 }
 
