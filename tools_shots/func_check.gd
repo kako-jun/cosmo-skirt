@@ -95,8 +95,10 @@ func _run() -> void:
 	_player.call("set_face_variant", 0)
 	print("FUNC face variants: girl_locks=", girl_ok, " monster_horns=", monster_ok)
 	_player.call("_set_eyes_closed", true)
+	await _wait_phys(0.15)  # The lid wash fades in over BLINK_FADE (Issue #50).
 	var lid_on: bool = _player.get("_lid").visible
 	_player.call("_set_eyes_closed", false)
+	await _wait_phys(0.15)
 	print("FUNC blink lid: visible_when_closed=", lid_on,
 		" hidden_when_open=", not _player.get("_lid").visible)
 	var thruster: StandardMaterial3D = _player.get("_thruster_mat")

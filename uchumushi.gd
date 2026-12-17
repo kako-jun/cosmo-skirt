@@ -12,8 +12,6 @@ extends Node3D
 ## 70 particles, 2 draw calls — negligible against the 60 fps budget.
 ## Density knob (COUNT) and spawn notes: see README ("宇虫").
 
-const GlowShader := preload("res://uchumushi.gdshader")
-
 const COUNT := 70
 const RADIUS := 9.0        # Cloud radius around the player (m).
 const LIFETIME := 45.0     # One mote's whole life = appear, breathe, vanish (s). Was 7.0 until Issue #50.
@@ -24,8 +22,6 @@ const RAMP_STOPS := 48     # Gradient stops sampled from the ease curve (smooth,
 const BURST_LIFETIME := 4.0       # Shift burst: whole life (s).
 const BURST_FADE_IN := 0.30       # Share of the burst life spent easing in.
 const BURST_PEAK_ALPHA := 0.9
-const NEAR_FADE_MIN := 0.3   # A mote this close to the camera is fully faded (m)...
-const NEAR_FADE_MAX := 1.2   # ...and fully visible from here out, so none pops off the near plane.
 
 var motes: GPUParticles3D
 var _burst: GPUParticles3D
@@ -96,17 +92,6 @@ static func _ramp_from(fn: Callable) -> GradientTexture1D:
 	return ramp
 
 
-## Additive billboard material with the camera-near fade (uchumushi.gdshader).
-func _glow_material(tex: Texture2D, tint: Color) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = GlowShader
-	m.set_shader_parameter("glow", tex)
-	m.set_shader_parameter("tint", tint)
-	m.set_shader_parameter("near_full", NEAR_FADE_MAX)
-	m.set_shader_parameter("near_zero", NEAR_FADE_MIN)
-	return m
-
-
 func _build_burst() -> GPUParticles3D:
 	var tex := _glow_texture()
 	var pm := ParticleProcessMaterial.new()
@@ -123,7 +108,14 @@ func _build_burst() -> GPUParticles3D:
 	pm.color_ramp = _ramp_from(burst_alpha)
 	pm.color = Color(0.55, 0.95, 1.0)
 
-	var mat := _glow_material(tex, Color(0.7, 1.0, 1.0, 0.95))
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = tex
+	mat.albedo_color = Color(0.7, 1.0, 1.0, 0.95)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.16, 0.16)
 	quad.material = mat
@@ -164,8 +156,8 @@ func _build_motes() -> GPUParticles3D:
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	pm.emission_sphere_radius = RADIUS
 	pm.spread = 180.0
-	pm.initial_velocity_min = 0.03
-	pm.initial_velocity_max = 0.10
+	pm.initial_velocity_min = 0.04
+	pm.initial_velocity_max = 0.16
 	pm.gravity = Vector3.ZERO
 	pm.damping_min = 0.0
 	pm.damping_max = 0.0
@@ -180,12 +172,26 @@ func _build_motes() -> GPUParticles3D:
 	pm.color_ramp = _ramp_from(mote_alpha)
 	pm.color = Color(0.45, 0.92, 1.0)  # Cyan heart of the palette.
 
-	var halo_mat := _glow_material(tex, Color(0.5, 0.95, 1.0, 0.30))
+	var halo_mat := StandardMaterial3D.new()
+	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	halo_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	halo_mat.vertex_color_use_as_albedo = true
+	halo_mat.albedo_texture = tex
+	halo_mat.albedo_color = Color(0.5, 0.95, 1.0, 0.30)
 	var halo := QuadMesh.new()
 	halo.size = Vector2(0.34, 0.34)
 	halo.material = halo_mat
 
-	var core_mat := _glow_material(tex, Color(0.75, 1.0, 1.0, 0.95))
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	core_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	core_mat.vertex_color_use_as_albedo = true
+	core_mat.albedo_texture = tex
+	core_mat.albedo_color = Color(0.75, 1.0, 1.0, 0.95)
 	var core := QuadMesh.new()
 	core.size = Vector2(0.10, 0.10)
 	core.material = core_mat

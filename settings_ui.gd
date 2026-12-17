@@ -203,6 +203,8 @@ var _fade_tween: Tween
 func _fade_overlay(show_it: bool) -> void:
 	if _fade_tween != null:
 		_fade_tween.kill()
+	# While fading out it must not swallow taps meant for the game.
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP if show_it else Control.MOUSE_FILTER_IGNORE
 	if show_it:
 		_overlay.visible = true
 	_fade_tween = create_tween()

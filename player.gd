@@ -78,14 +78,17 @@ var _yaw := 0.0
 var _pitch := 0.0
 
 var _shift_pending := false
-var _shift_go := false  # The screen is dark: the booked shift may fire.
 ## Issue #50: no abrupt switches. View / face / shift changes happen
 ## behind a short dip-to-dark crossfade. Headless harnesses may set this
 ## to true to get the old immediate behaviour.
 var instant_transitions := false
-const DIP_OUT := 0.22   # Fade to dark (s).
+var _queued_action := Callable()  # One V/X/Q pressed during a dip: runs right after it.
+var _veil_tween: Tween
+const SHIFT_VEIL_ALPHA := 0.4   # Soft dimming that hides the shift cut (not a blackout).
+const SHIFT_VEIL_TIME := 0.15
+const DIP_OUT := 0.14   # Fade to dark (s).
 const DIP_HOLD := 0.06  # Time fully dark while the switch happens (s).
-const DIP_IN := 0.35    # Fade back (s).
+const DIP_IN := 0.20    # Fade back (s).
 const DIP_COLOR := Color(0.01, 0.02, 0.06)
 const BLINK_FADE := 0.07  # Eyelid wash fade time (s).
 const STREAK_FADE_IN := 0.35
@@ -1297,6 +1300,8 @@ func _dip(mid: Callable) -> bool:
 		return true
 	if _dip_tween != null and _dip_tween.is_running():
 		return false
+	if _veil_tween != null:
+		_veil_tween.kill()
 	_dip_tween = create_tween()
 	_dip_tween.tween_property(_dip_rect, "modulate:a", 1.0, DIP_OUT) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -1305,6 +1310,26 @@ func _dip(mid: Callable) -> bool:
 	_dip_tween.tween_property(_dip_rect, "modulate:a", 0.0, DIP_IN) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	return true
+
+
+## Run `mid` behind a dip now, or (if one is running) remember it as the
+## single pending action, replacing any older one, and run it afterwards.
+func _dip_or_queue(mid: Callable) -> void:
+	if not _dip(mid):
+		_queued_action = mid
+
+
+## The shift itself is instant (move, ray, gas); only this soft, brief dimming
+## masks the camera cut. Skipped while a view/face dip already covers the screen.
+func _shift_veil() -> void:
+	if instant_transitions or _dip_rect == null or _dip_busy():
+		return
+	if _veil_tween != null:
+		_veil_tween.kill()
+	_dip_rect.modulate.a = SHIFT_VEIL_ALPHA
+	_veil_tween = create_tween()
+	_veil_tween.tween_property(_dip_rect, "modulate:a", 0.0, SHIFT_VEIL_TIME) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func _dip_busy() -> bool:
@@ -1812,9 +1837,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			if k.keycode == KEY_V:
-				_dip(_toggle_view)
+				_dip_or_queue(_toggle_view)
 			elif k.keycode == KEY_X:
-				_dip(func() -> void: set_face_variant(_face_idx + 1))
+				_dip_or_queue(func() -> void: set_face_variant(_face_idx + 1))
 			elif k.keycode == KEY_SHIFT:
 				perform_dash()
 			elif k.keycode == KEY_Q:
@@ -2090,17 +2115,15 @@ func perform_shift() -> bool:
 		return false
 	if asteroid == null or float(asteroid.get("gas")) < SHIFT_GAS_COST:
 		return false
-	_shift_pending = true
-	_shift_go = false
-	if not _dip(func() -> void: _shift_go = true):
-		_shift_pending = false  # A view/face dip is running: try again in a moment.
+	if _dip_busy():
+		_queued_action = Callable(self, "perform_shift")  # Runs right after the dip.
 		return false
+	_shift_pending = true
 	return true
 
 
 func _execute_shift() -> void:
 	_shift_pending = false
-	_shift_go = false
 	# Recheck the fare at execution time: a same-frame gas burn (G)
 	# must not drive the store negative — abort free of charge.
 	if asteroid == null or float(asteroid.get("gas")) < SHIFT_GAS_COST:
@@ -2146,6 +2169,7 @@ func _execute_shift() -> void:
 	if uchumushi != null:
 		uchumushi.call("react_shift", start, target)
 	_spawn_streak(start, target)
+	_shift_veil()
 
 
 ## A brief additive streak along the shift path — the visible trace
@@ -2238,7 +2262,11 @@ func _physics_process(delta: float) -> void:
 	shift_cooldown_left = maxf(shift_cooldown_left - delta, 0.0)
 	_dash_time = maxf(_dash_time - delta, 0.0)
 	_dash_flash = maxf(_dash_flash - delta * 3.0, 0.0)
-	if _shift_pending and (_shift_go or instant_transitions):
+	if _queued_action.is_valid() and not _dip_busy():
+		var q := _queued_action
+		_queued_action = Callable()
+		q.call()
+	if _shift_pending:
 		_execute_shift()
 	_update_streaks(delta)
 

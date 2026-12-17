@@ -4,9 +4,9 @@ extends Node
 ## abruptly; (2) functional checks of the new fades (dip, moss/potato
 ## growth, settings overlay, HUD text, lid).
 ## Run: xvfb-run -a godot --path . --resolution 480x270 --fixed-fps 60 \
-##   res://tools_shots/shots_fade.tscn -- <tag> [out_dir] [frames]
+##   res://tools_shots/shots_fade.tscn -- <tag> [out_dir (default ~/.cache/cosmo-verify/out)] [frames]
 
-var _out := "/tmp"
+var _out := OS.get_environment("HOME") + "/.cache/cosmo-verify/out"
 var _tag := "fade"
 var _frames := 1800
 const Settings := preload("res://settings.gd")
@@ -20,10 +20,14 @@ func _ready() -> void:
 		_out = args[1]
 	if args.size() > 2:
 		_frames = int(args[2])
+	var t0 := Time.get_ticks_msec()
+	DirAccess.make_dir_recursive_absolute(_out)
 	var main: Node = load("res://main.tscn").instantiate()
 	add_child(main)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	print("LOADMS %s %d" % [_tag, Time.get_ticks_msec() - t0])
 	var player: CharacterBody3D = main.get("_player")
 	var ast: Node3D = main.get("_asteroid")
 	var hud := main.get("_hud") as CanvasLayer
@@ -113,14 +117,47 @@ func _functional(main: Node, player: Node, ast: Node, hud: CanvasLayer) -> void:
 		prev = a
 	print("dip: fps %s -> %s peak_alpha=%.2f max_frame_step=%.3f end_alpha=%.2f" % [
 		before, player.get("_fps"), peak, steps, dip.modulate.a])
-	# Shift (needs gas).
+	# Shift (needs gas): instant, plus a queued shift during a dip.
+	player.set_physics_process(true)
+	for i in 120:
+		await get_tree().physics_frame  # Let the cooldown pass.
 	ast.set("gas", 100.0)
 	var p0: Vector3 = (player as Node3D).global_position
+	var t0 := Time.get_ticks_usec()
 	var ok: bool = player.call("perform_shift")
+	var frames := 0
+	while p0.distance_to((player as Node3D).global_position) < 0.01 and frames < 30:
+		await get_tree().physics_frame
+		frames += 1
+	print("shift booked=", ok, " physics_frames_to_move=", frames, " moved=",
+		snappedf(p0.distance_to((player as Node3D).global_position), 0.01), " veil_alpha=", snappedf(dip.modulate.a, 0.01))
+	for i in 60:
+		await get_tree().process_frame
+	# Dip length (press V -> screen clear again).
+	var f0 := Engine.get_process_frames()
+	player.call("_dip_or_queue", Callable(player, "_toggle_view"))
+	var started := false
+	var dipframes := 0
+	while dipframes < 120:
+		await get_tree().process_frame
+		dipframes += 1
+		if dip.modulate.a > 0.01:
+			started = true
+		if started and dip.modulate.a < 0.005:
+			break
+	print("V dip frames at 60fps=", dipframes, " (~", snappedf(dipframes / 60.0, 0.01), " s)")
+	# Q pressed during a dip is queued, not dropped.
+	for i in 130:
+		await get_tree().physics_frame
+	ast.set("gas", 100.0)
+	p0 = (player as Node3D).global_position
+	player.call("_dip_or_queue", Callable(player, "_toggle_view"))
+	await get_tree().process_frame
+	var cnt0: int = player.get("shift_count")
+	var booked: bool = player.call("perform_shift")
 	for i in 90:
 		await get_tree().physics_frame
-	print("shift booked=", ok, " moved=", snappedf(p0.distance_to((player as Node3D).global_position), 0.01),
-		" dip_end=", dip.modulate.a)
+	print("shift during dip: returned=", booked, " shift_count_delta=", int(player.get("shift_count")) - cnt0, " moved_after=", snappedf(p0.distance_to((player as Node3D).global_position), 0.01))
 	# Settings overlay.
 	var ui: Node = null
 	for c in main.get_children():
