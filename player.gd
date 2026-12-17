@@ -182,6 +182,7 @@ var _front_panel_meshes: Array = []  # The two static overlap panels.
 # so the illustration's chin / jaw line stays hidden behind the
 # frame: eyes, nose and mouth show, the jaw contour does not.
 var _mask_mi: MeshInstance3D
+var _skirt  # Skirt (skirt.gd): waist cloth, fluttered like the collar ribbons.
 var _ears_mi: MeshInstance3D  # Cat ears (ears.gd).
 var _anim_t := 0.0
 var _stride_phase := 0.0
@@ -250,6 +251,7 @@ func _ready() -> void:
 
 const Settings := preload("res://settings.gd")
 const ToonShader := preload("res://toon.gdshader")
+const Skirt := preload("res://skirt.gd")
 const Ears := preload("res://ears.gd")
 const VisorShader := preload("res://visor.gdshader")
 const FACE_CENTER := Vector3(0, 0.475, -0.13)
@@ -355,6 +357,8 @@ func _build_body() -> void:
 	# collar boxes of Phase 1.9 are gone: they read as straps.
 	_build_front_panels()
 	_build_front_ribbons()
+	_skirt = Skirt.new()
+	_skirt.build(_rig, shu)  # Waist skirt (Issue #41).
 
 	# --- Obi: a wide vermillion band around the waist, a mustard
 	# obijime cord across its middle, and a small flat knot at the back
@@ -658,7 +662,7 @@ func _update_front_ribbons(delta: float) -> void:
 	if lag_target.length() > 0.022:
 		lag_target = lag_target.normalized() * 0.022
 	_ribbon_lag = _ribbon_lag.lerp(lag_target, 1.0 - exp(-5.0 * delta))
-	var energy := 0.7 + _swing * 0.45 + _float_amt * 0.9
+	var energy := Skirt.ribbon_energy(_swing, _float_amt)
 	for si in _ribbon_meshes.size():
 		var data: Dictionary = _ribbon_paths[si]
 		var pts: Array = data["pts"]
@@ -670,9 +674,7 @@ func _update_front_ribbons(delta: float) -> void:
 		for j in count:
 			var t := float(j) / float(count - 1)
 			var cp: Vector3 = pts[j]
-			var lift := sin(_anim_t * 2.4 - t * 5.5 + phase) * (0.0030 + 0.0080 * t)
-			lift += sin(_anim_t * 3.7 - t * 9.0 + phase * 1.7) * 0.0022 * t
-			lift *= energy
+			var lift := Skirt.ribbon_lift(_anim_t, t, phase, energy)
 			lift += _float_amt * 0.011 * t * t * t
 			var tip_mix := smoothstep(float(data["tip_t0"]), 1.0, t)
 			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix)
@@ -1618,6 +1620,7 @@ func _animate(delta: float) -> void:
 		# Collar cloth (this pass): the kimono front's cream band ripples
 		# gently on the chest, in the same cloth language.
 		_update_front_ribbons(delta)
+		_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1633,6 +1636,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if k.keycode == KEY_V:
 				_fps = not _fps
 				_body.visible = not _fps
+				if _body.visible:
+					_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)  # Fresh shape on re-show.
 			elif k.keycode == KEY_X:
 				set_face_variant(_face_idx + 1)
 			elif k.keycode == KEY_SHIFT:
