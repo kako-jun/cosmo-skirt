@@ -1632,6 +1632,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if k.keycode == KEY_V:
 				_fps = not _fps
 				_body.visible = not _fps
+				if _body.visible:
+					_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)  # Fresh shape on re-show.
 			elif k.keycode == KEY_X:
 				set_face_variant(_face_idx + 1)
 			elif k.keycode == KEY_SHIFT:
