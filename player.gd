@@ -95,6 +95,7 @@ var _cam_want_prev := Vector3.ZERO
 var _cam_vt_prev := 0.0
 var _cam_w := 0.0
 var _cam_final_pos := Vector3.ZERO
+var _cam_eye_last := Vector3.ZERO  # Eye used for the latest camera update (harness).
 var _ground_basis := Basis.IDENTITY  # Body/capsule basis on the true surface (Issue #34).
 
 var _shift_pending := false
@@ -2332,7 +2333,8 @@ func _cam_orbit_offset(eye: Vector3) -> Vector3:
 	var u := yb.z  # Horizontal "behind" direction.
 	var upf := yb.y
 	var e := -_pitch
-	if asteroid != null and _cam_outside_rock():
+	var g := _cam_outside_w()
+	if asteroid != null and g > 0.0:
 		var lo := -1.45
 		var hi := 1.2
 		var emin := lo
@@ -2343,14 +2345,22 @@ func _cam_orbit_offset(eye: Vector3) -> Vector3:
 					lo = mid
 				else:
 					hi = mid
+			# If even `hi` (1.2 rad, ~69 deg above the horizon) does not
+			# clear the floor, `hi` is what we take: the camera tops out
+			# there instead of flying straight up.
 			emin = hi
-		e = emin + _softplus(e - emin, CAM_SOFT)
+		e = lerpf(e, emin + _softplus(e - emin, CAM_SOFT), g)
 	return (u * cos(e) + upf * sin(e)) * CAM_ARM
 
 
-func _cam_outside_rock() -> bool:
-	return (global_position - asteroid.global_position).length() \
-		> float(asteroid.get("surface_radius")) + 0.3
+## 0 inside the rock (room / window tunnel), 1 standing on the outer
+## surface, smooth in between (a hard gate would jump the camera).
+func _cam_outside_w() -> float:
+	if asteroid == null:
+		return 0.0
+	var r := (global_position - asteroid.global_position).length()
+	var sr := float(asteroid.get("surface_radius"))
+	return smoothstep(sr + 0.2, sr + 0.5, r)
 
 
 ## Smooth max(x, 0): ~x for x >> k, ~0 for x << -k, C-infinity.
@@ -2381,21 +2391,23 @@ func _spring(pos: Vector3, vel: Vector3, target: Vector3, smooth_time: float,
 
 ## Soft guarantees on the final camera position (see the block above).
 func _cam_constrain(pos: Vector3, eye: Vector3) -> Vector3:
-	# Two passes: lifting off the ground can bring the camera closer to
+	# Four passes: lifting off the ground can bring the camera closer to
 	# the eye, and pushing out from the eye can sink it again.
-	for pass_i in 2:
+	for pass_i in 4:
 		var off := pos - eye
 		var d := off.length()
 		if d > 0.001:
 			off = off / d * (CAM_MIN_DIST + _softplus(d - CAM_MIN_DIST, CAM_SOFT_POS))
 			pos = eye + off
-		if in_gravity and asteroid != null and _cam_outside_rock():
+		var g := _cam_outside_w()
+		if in_gravity and g > 0.0:
 			var rel := pos - asteroid.global_position
 			var r := rel.length()
 			if r > 0.001:
 				var dir := rel / r
 				var f := float(asteroid.call("_collision_radius", dir)) + CAM_CLEARANCE
-				pos = asteroid.global_position + dir * (f + _softplus(r - f, CAM_SOFT_POS))
+				var lifted := asteroid.global_position + dir * (f + _softplus(r - f, CAM_SOFT_POS))
+				pos = pos.lerp(lifted, g)
 	return pos
 
 
@@ -2425,7 +2437,11 @@ func _update_camera(delta: float) -> void:
 			var w_rest := 1.0 - smoothstep(0.05, 0.3, vt)
 			# Filter the stiffness weight so noise in the target speed
 			# cannot flip the spring constant frame to frame.
-			_cam_w += (maxf(w_brake, w_rest) - _cam_w) * (1.0 - exp(-delta / 0.05))
+			# While the camera is still far from the target (a landing
+			# stops the avatar in one frame) stay soft: never slam a
+			# 14 m/s camera to a halt in 0.06 s. Stiffen as it closes in.
+			var w_err := 1.0 - smoothstep(0.25, 0.8, _cam_pos.distance_to(want))
+			_cam_w += (maxf(w_brake, w_rest) * w_err - _cam_w) * (1.0 - exp(-delta / 0.05))
 			var tau := lerpf(CAM_START_TIME, CAM_STOP_TIME, _cam_w)
 			_cam_vt_prev = vt
 			var st := _spring(_cam_pos, _cam_vel, want, tau, delta)
@@ -2437,6 +2453,7 @@ func _update_camera(delta: float) -> void:
 		_cam_want_prev = want
 		var cpos := _cam_constrain(_cam_pos, eye)
 		_cam_final_pos = cpos
+		_cam_eye_last = eye
 		_cam.global_transform = Transform3D(_view_basis, cpos)
 	# Body faces the view direction, standing on the local "ground".
 	_body.global_transform = Transform3D(

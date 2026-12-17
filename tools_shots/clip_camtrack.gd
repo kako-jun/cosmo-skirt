@@ -1,13 +1,18 @@
 extends Node
-## Issue #34: TPS camera acceptance test (headless, real input, physics rate = CLIP_TICKS).
-## Prints CAMT lines: per scenario min clearance above the visual shell, min distance to the
-## avatar eye, max camera acceleration and jerk; then the start/stop response (CAMS lines).
-## CLIP_CSV=path also writes the start/stop time series (t, avatar speed, camera speed, error).
+## Issue #34: TPS camera acceptance test (headless, real input).
+##   CLIP_TICKS=60 godot --headless --path . res://tools_shots/clip_camtrack.tscn
+## Env: CLIP_TICKS = physics rate (60/30/10); CLIP_CSV=path writes the start/stop time series;
+##      CLIP_ONLY_START=1 stops after the start/stop test; CLIP_ONLY_GIN=1 runs only the
+##      gravity in/out scenarios.
+## Prints CAMS (start/stop response) and CAMT lines per scenario: min clearance above the
+## visual shell, min distance to the avatar eye (true = the eye the camera code used;
+## read = eye re-read after the frame), max camera acceleration / jerk, horizon rate / accel.
 var _p: CharacterBody3D
 var _a: Node3D
 var _cam: Camera3D
 var _tick := 60
 var _st := {}
+var _skip := 0  # Frames to ignore after a teleport (the camera cuts, which is not a camera motion).
 
 
 func _ready() -> void:
@@ -24,7 +29,13 @@ func _ready() -> void:
 	get_tree().quit()
 
 
+func _cut() -> void:
+	_p.set("_cam_ready", false)
+	_skip = 4
+
+
 func _tp(d: Vector3) -> void:
+	_cut()
 	for k in _st:
 		(_st[k]["pc"] as Array).clear()
 		(_st[k]["up"] as Array).clear()
@@ -34,6 +45,12 @@ func _tp(d: Vector3) -> void:
 
 
 func _rec(tag: String) -> void:
+	if _skip > 0:
+		_skip -= 1
+		for kk in _st:
+			(_st[kk]["pc"] as Array).clear()
+			(_st[kk]["up"] as Array).clear()
+		return
 	var cp := _cam.global_position
 	var rel := cp - _a.global_position
 	var prel := _p.global_position - _a.global_position
@@ -41,6 +58,7 @@ func _rec(tag: String) -> void:
 	if prel.length() > 6.5 and _p.get("in_gravity") and rel.normalized().angle_to(Vector3(5.5, 0.7, 0.0).normalized()) > 0.35:
 		s["clr"] = minf(s["clr"], rel.length() - float(_a.call("surface_height", rel.normalized())))
 	s["dist"] = minf(s["dist"], cp.distance_to(_p.global_position + (_p.get("_smooth_up") as Vector3) * 0.45))
+	s["dtrue"] = minf(s.get("dtrue", 99.0), (_p.get("_cam_final_pos") as Vector3).distance_to(_p.get("_cam_eye_last")))
 	var pa: Array = s["pc"]
 	pa.append(rel)
 	var dt := 1.0 / float(_tick)
@@ -51,9 +69,6 @@ func _rec(tag: String) -> void:
 		var v0: Vector3 = (pa[n - 3] - pa[n - 4]) / dt
 		var a1 := (v2 - v1) / dt
 		var a0 := (v1 - v0) / dt
-		if OS.get_environment("CLIP_DBG") != "" and a1.length() > 150.0 and tag == OS.get_environment("CLIP_DBG"):
-			var wp: Vector3 = _p.get("_cam_want_prev")
-			print("DBG %s n=%d acc=%.0f camfinal-vs-spring=%.3f want-vs-spring=%.3f avatar_speed=%.2f floor=%s" % [tag, n, a1.length(), cp.distance_to(_p.get("_cam_pos")), wp.distance_to(_p.get("_cam_pos")), _p.velocity.length(), _p.is_on_floor()])
 		s["acc"] = maxf(s["acc"], a1.length())
 		s["jerk"] = maxf(s["jerk"], (a1 - a0).length() / dt)
 		pa.pop_front()
@@ -62,8 +77,6 @@ func _rec(tag: String) -> void:
 	if ua.size() >= 3:
 		var r1 := (ua[ua.size() - 1] as Vector3).angle_to(ua[ua.size() - 2]) / dt
 		var r0 := (ua[ua.size() - 2] as Vector3).angle_to(ua[ua.size() - 3]) / dt
-		if OS.get_environment("CLIP_DBG") == "hz" and r1 > 2.5:
-			print("HZ %s n=%d rate=%.1f pitch=%.2f facet_rebasing=%s in_grav=%s" % [tag, s["n"], r1, _p.get("_pitch"), _p.get("_facet_rebasing"), _p.get("in_gravity")])
 		s["hr"] = maxf(s["hr"], r1)
 		s["ha"] = maxf(s["ha"], absf(r1 - r0) / dt)
 		ua.pop_front()
@@ -146,7 +159,7 @@ func _run() -> void:
 		await _gravity()
 		for k in _st:
 			var s2: Dictionary = _st[k]
-			print("CAMT ticks=%d %-12s min clearance=%6.2f min dist=%5.2f max acc=%.0f" % [_tick, k, s2["clr"], s2["dist"], s2["acc"]])
+			print("CAMT ticks=%d %-12s min clearance=%6.2f min dist(read)=%5.2f true=%5.2f max acc=%.0f" % [_tick, k, s2["clr"], s2["dist"], s2.get("dtrue", 0.0), s2["acc"]])
 		return
 	# Look sweep (constant rate up/down) standing.
 	_tp(Vector3(-0.3, 0.9, 0.3).normalized())
@@ -197,9 +210,23 @@ func _run() -> void:
 		_p.call("set_input_override", Vector3(0, 0, -1), true)
 		await _fr(2.0, "window")
 		_p.call("set_input_override", Vector3.ZERO, false)
+	# Drop through the window hole into the room, then walk about inside.
+	for off in [0.0, 0.05]:
+		var d2 := (w + Vector3(0, off, 0)).normalized()
+		_tp(d2)
+		await _fr(0.5, "settle")
+		_st.erase("settle")
+		_cut()
+		_p.global_position = _a.global_position + d2 * 7.5
+		_p.velocity = Vector3.ZERO
+		_p.set("_pitch", 0.4)
+		await _fr(4.0, "window-drop")
+		_p.call("set_input_override", Vector3(0, 0, -1), true)
+		await _fr(3.0, "room-walk")
+		_p.call("set_input_override", Vector3.ZERO, false)
 	for k in _st:
 		var s: Dictionary = _st[k]
-		print("CAMT ticks=%d %-12s n=%5d  min clearance=%6.2f  min dist-to-eye=%5.2f  max acc=%7.1f  max jerk=%9.0f  horizon: max rate=%.2f rad/s max accel=%.1f rad/s2" % [_tick, k, s["n"], s["clr"], s["dist"], s["acc"], s["jerk"], s["hr"], s["ha"]])
+		print("CAMT ticks=%d %-12s n=%5d  min clearance=%6.2f  min dist(read)=%5.2f true=%5.2f  max acc=%7.1f  max jerk=%9.0f  horizon: max rate=%.2f rad/s max accel=%.1f rad/s2" % [_tick, k, s["n"], s["clr"], s["dist"], s.get("dtrue", 0.0), s["acc"], s["jerk"], s["hr"], s["ha"]])
 
 
 func _gravity() -> void:
@@ -213,6 +240,7 @@ func _gravity() -> void:
 			for kk in _st:
 				(_st[kk]["pc"] as Array).clear()
 				(_st[kk]["up"] as Array).clear()
+			_cut()
 			_p.set("_facet_active", false)
 			_p.global_position = _a.global_position + dd * 15.0
 			_p.set("_pitch", pitch)

@@ -134,7 +134,9 @@ Goals: never inside the rock, never creeping up on the avatar, never a sudden ju
 - **Inertia**: the position follows through a critically damped spring that is soft while the target moves (gentle start) and stiffens once the target brakes/stops (quick stop, exact rest, no overshoot). A shift (teleport) cuts the camera along with the avatar. The horizon re-base eases in and brakes proportionally.
 - **Final guarantees** on the spring's output (soft-max, continuous): minimum height above the collision shell and minimum distance to the avatar's eye.
 - Constants (one place, top of `player.gd`): `CAM_ARM`, `CAM_START_TIME` (follow softness while moving; camera reaches 90% speed in about 3x this), `CAM_STOP_TIME`, `CAM_CLEARANCE`, `CAM_MIN_DIST`, `CAM_SOFT`, `CAM_SOFT_POS`, and `FACET_EASE_TIME` / `FACET_STOP_GAIN` for the horizon. No settings UI.
-- Measurement harness: `tools_shots/clip_camtrack.tscn` (clearance, distance to the avatar, acceleration/jerk, start/stop response), `clip_measure.tscn` (feet sink).
+- The orbit correction and the clearance floor use the home asteroid's `_collision_radius` only. Other rocks, debris and any new collider are NOT considered; add them before putting such things near the avatar. Inside the rock (room, window tunnel) both corrections fade out smoothly (`_cam_outside_w`, a smoothstep of the avatar's radius).
+- Outside gravity (drift) the same spring applies, so the drift camera is lazier than the old exponential smoothing (time constant about 0.07 s): intended ("floaty" space feel).
+- Measurement harnesses (`tools_shots/`, usage in each file's header): `clip_camtrack.tscn` (clearance, distance to the avatar, acceleration/jerk, start/stop response; the camera is cut at test teleports), `clip_events.tscn` (frames around a shift and a window drop), `clip_measure.tscn` (feet sink over many spots/headings), `clip_series.tscn` (per-frame sink time series after a teleport/drop).
 
 ### Japanese font (bundled)
 
