@@ -76,6 +76,7 @@ var _facet_basis := Basis.IDENTITY
 var _facet_rebasing := false
 var _yaw := 0.0
 var _pitch := 0.0
+var _ground_basis := Basis.IDENTITY  # Body/capsule basis on the true surface (Issue #34).
 
 var _shift_pending := false
 var _dash_flash := 0.0  # Extra thruster glow right after a dash.
@@ -2085,8 +2086,16 @@ func _physics_process(delta: float) -> void:
 	# the body stands ON the facet, not on the world Y axis), and to
 	# the smoothed up while drifting. Only the collision shape follows
 	# this rotation; camera, body visuals and lamp are global/top-level.
-	var stand_basis := _facet_basis if _facet_active else \
-		_basis_with_up(_smooth_up, -_view_basis.z, global_transform.basis)
+	var stand_basis := _basis_with_up(_smooth_up, -_view_basis.z, global_transform.basis)
+	if in_gravity and _facet_active:
+		# Issue #34: the avatar (capsule and body visuals) stands on the
+		# TRUE surface, not on the facet. The facet may lag the surface
+		# normal by up to FACET_REBASE_ANGLE (26 deg); a body aligned to
+		# it dips its boot edges (and, with look pitch, its toes) into
+		# the rock. Facing is the view's yaw only: no pitch tilt either.
+		stand_basis = _basis_with_up(gravity_up, \
+			-(_facet_basis * Basis(Vector3.UP, _yaw)).z, global_transform.basis)
+		_ground_basis = stand_basis
 	global_transform = Transform3D(stand_basis, global_position)
 
 	# If we are standing on the rock, ride along when it drifts.
@@ -2155,6 +2164,7 @@ func _update_camera(delta: float) -> void:
 			_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-14.0 * delta))
 		_cam.global_transform = Transform3D(_view_basis, _cam_pos)
 	# Body faces the view direction, standing on the local "ground".
-	_body.global_transform = Transform3D(_view_basis, global_position)
+	_body.global_transform = Transform3D(
+		_ground_basis if in_gravity and _facet_active else _view_basis, global_position)
 	# The follow lamp hovers at the helmet, a touch toward the facing.
 	_lamp.global_position = global_position + _smooth_up * 0.55 - _view_basis.z * 0.15
