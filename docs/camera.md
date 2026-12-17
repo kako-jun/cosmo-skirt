@@ -39,7 +39,7 @@ The drift camera (outside gravity) uses the same spring, so it is lazier than th
 
 ## Known limits
 
-- **Gravity entry, worst case**: falling onto the rock at about 10 m/s while looking steeply up (pitch 0.8) still produces a camera acceleration of about 480 m/s2 at 60 Hz in one frame series . It is milder at 30 / 10 Hz and for gentle entries.
+- **Gravity entry, worst case**: falling onto the rock at about 10 m/s while looking steeply up (pitch 0.8) still produces a camera acceleration of about 480 m/s2 at 60 Hz in one frame series. It is milder at 30 / 10 Hz and for gentle entries.
 - **Rooms**: the carved room (3.2 x 2.6 x 3.6 m) is smaller than the arm, so once the avatar is inside (radius about 4.8 m or less) the camera sits behind a wall and the avatar is hidden. The window mouth and tunnel are fine. The old camera behaved the same.
 - **Only the home asteroid**: clearance uses `_collision_radius` of the home asteroid. Other rocks, debris and any new collider are not considered.
 - **Hard stops**: if the avatar stops in one frame from a dash (8.5 m/s), the camera needs about 0.3 s to settle (walking-speed one-frame stop: 0.22 s). A normal key release does not do this.
@@ -56,6 +56,8 @@ Headless Godot (`godot --headless --path . res://tools_shots/<harness>.tscn`) wi
 Definitions: clearance and distance are measured for the final camera position. Acceleration is the second difference of the camera position relative to the asteroid. Stop response uses the spring state (`_cam_pos`, before the final constraint) against its target `want`: `t_av` = avatar within 1 cm of its final rest, `t_tgt` = camera within 1 cm of the target, `t_rest` = camera within 1 cm of the final target, `lag = t_tgt - t_av` (signed), all after key release.
 
 ### Results (60 Hz unless noted; acc in m/s2)
+
+Measured 2026-12-17 with Godot 4.8-stable, headless, at 60 / 30 / 10 Hz physics, by `clip_camtrack.tscn` (`GIN` rows by `clip_events.tscn`). The numbers go stale on re-measurement.
 
 | Scenario | Min clearance (m) | Min distance (m) | Max acc |
 |---|---|---|---|
