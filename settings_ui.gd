@@ -51,6 +51,7 @@ func _ready() -> void:
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_overlay.visible = false
+	_overlay.modulate.a = 0.0
 	_overlay.gui_input.connect(_on_overlay_input)
 	add_child(_overlay)
 
@@ -181,7 +182,7 @@ func open_popup() -> void:
 	_chk_y.set_pressed_no_signal(Settings.invert_y)
 	_chk_x.set_pressed_no_signal(Settings.invert_x)
 	Settings.ui_open = true
-	_overlay.visible = true
+	_fade_overlay(true)
 	# PC: release the pointer lock so the popup can be clicked.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -190,8 +191,25 @@ func close_popup() -> void:
 	if not Settings.ui_open:
 		return
 	Settings.ui_open = false
-	_overlay.visible = false
+	_fade_overlay(false)
 	Settings.save_settings()
+
+
+const FADE_SECONDS := 0.2  # Issue #50: no abrupt UI open/close.
+var _fade_tween: Tween
+
+
+## Input state flips at once (Settings.ui_open); only the look fades.
+func _fade_overlay(show_it: bool) -> void:
+	if _fade_tween != null:
+		_fade_tween.kill()
+	if show_it:
+		_overlay.visible = true
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_overlay, "modulate:a", 1.0 if show_it else 0.0, FADE_SECONDS) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if not show_it:
+		_fade_tween.tween_callback(func() -> void: _overlay.visible = false)
 
 
 func _on_invert_y(on: bool) -> void:
