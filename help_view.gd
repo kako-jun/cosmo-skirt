@@ -3,7 +3,7 @@ extends Control
 ## words only, no sentences. Key caps are line-art key tops, the mouse and
 ## the touch screen are small line glyphs (1.8 px single-colour strokes with
 ## a thin dark under-stroke, no boxes — same style as the meters). Anchored
-## to the right, standing on the reserved hand-tool band (HudView.HAND_BAND_H)
+## to the right, standing on the hand-tool band (HudView.HAND_BAND_H)
 ## at the bottom; rows grow upward. The layout is a pure
 ## function of the viewport so func_check.gd can assert it never overlaps
 ## other HUD parts.
@@ -16,11 +16,11 @@ const ROW_H := 28.0
 const ICON_GAP := 5.0
 const ITEM_GAP := 14.0
 const MARGIN := 16.0
-const BAND_GAP := 6.0  # Between the sheet and the reserved bottom band.
+const BAND_GAP := 6.0  # Between the sheet and the bottom band.
 const INK := Color(0.93, 0.95, 1.0, 0.95)
 const SHADE := Color(0.0, 0.0, 0.04, 0.7)
 
-## icon = "cap:<text>" | "mouse" | "touch_move" | "touch_look" | "touch_tool".
+## icon = "cap:<text>" | "mouse" | "touch_move" | "touch_look" | "touch_tool" | "touch_hold".
 const ITEMS_KEYS := [
 	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上昇"], ["cap:C", "下降"],
 	["cap:Shift", "ダッシュ"], ["cap:Q", "シフト"], ["cap:E", "コケ"],
@@ -29,7 +29,7 @@ const ITEMS_KEYS := [
 ## Shown only while the mouse is captured (the gear cannot be reached then).
 const ITEM_ESC := ["cap:Esc", "解除"]
 const ITEMS_TOUCH := [
-	["touch_move", "移動"], ["touch_look", "視点"], ["touch_tool", "道具"],
+	["touch_move", "移動"], ["touch_look", "視点"], ["touch_tool", "道具"], ["touch_hold", "持替"],
 ]
 
 const FADE := 0.2  # Same crossfade time as the other HUD text (Issue #50).
@@ -254,11 +254,20 @@ func _draw_icon(icon: String, c: Vector2, w: float, font: Font) -> void:
 		# downward stroke, so the three read as different shapes.
 		var r := Rect2(c.x + 1.0, c.y - 11.0, 28.0, 22.0)
 		var mid := c.x + 15.0
-		if icon != "touch_tool":
+		if icon == "touch_move" or icon == "touch_look":
 			var hx := r.position.x if icon == "touch_move" else mid
 			draw_rect(Rect2(hx, r.position.y, 14.0, 22.0), Color(INK.r, INK.g, INK.b, 0.9))
 		_rrect(r, 3.0)
-		if icon == "touch_tool":
+		if icon == "touch_hold":
+			# A held finger: a dot with a ring closing around it.
+			draw_circle(Vector2(mid, c.y + 1.0), 2.4, INK)
+			var arc := PackedVector2Array()
+			for k in 17:
+				var a := TAU * 0.8 * float(k) / 16.0 - PI * 0.5
+				arc.append(Vector2(mid, c.y + 1.0) + Vector2(cos(a), sin(a)) * 6.5)
+			draw_polyline(arc, SHADE, 4.4, true)
+			draw_polyline(arc, INK, 1.8, true)
+		elif icon == "touch_tool":
 			draw_circle(Vector2(mid - 3.5, c.y - 6.0), 2.0, INK)
 			draw_circle(Vector2(mid + 3.5, c.y - 6.0), 2.0, INK)
 			_line(Vector2(mid, c.y - 3.0), Vector2(mid, c.y + 8.0))

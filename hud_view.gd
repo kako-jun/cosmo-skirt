@@ -21,7 +21,13 @@ const MAP_SIZE_COMPACT := 96.0  # Short landscape screens (see layout_rects).
 const MAP_SIZE_NARROW := 112.0  # Portrait phones (width under 480).
 const TEXT_W := 250.0  # Status text column (hud.gd): width, and height of mode + 2 lines.
 const TEXT_H := 82.0
-const HAND_BAND_H := 64.0  # Reserved bottom band (UI units), empty for now.
+const HAND_BAND_H := 64.0  # Bottom band (UI units): the two hand-tool icons.
+const HAND_SLOT := 56.0  # Square tap area of one hand's icon, inside the band.
+const HAND_SLOT_MARGIN := 10.0  # From the safe edge to the slot.
+const RING_R := 90.0  # Ring command: icon centre to item centres.
+const RING_STEP_DEG := 32.0  # Angle between items, from straight up toward the screen centre.
+const RING_ITEM_R := 22.0  # Drawn radius of one ring item.
+const RING_HIT_R := 30.0  # A finger within this of an item centre picks it.
 const GEAR_SIZE := 52.0  # Settings gear tap area, UI units (settings_ui.gd).
 const GEAR_MARGIN := 8.0
 const GEAR_TOP := 6.0
@@ -106,9 +112,12 @@ static func layout_rects(vp: Vector2, inset: Vector4 = Vector4.ZERO) -> Dictiona
 	var gear := Rect2(x0 + GEAR_MARGIN, y0 + GEAR_TOP, GEAR_SIZE, GEAR_SIZE)
 	var msize := MAP_SIZE_COMPACT if compact else (MAP_SIZE_NARROW if vp.x < 480.0 else MAP_SIZE)
 	var minimap := Rect2(x1 - 16.0 - msize, y0 + 6.0, msize, msize)
-	# The bottom band is reserved for the hand-tool icons (left and right
-	# ends); nothing is drawn in it for now and no other block enters it.
+	# The bottom band holds the two hand-tool icons (left hand at the left
+	# end, right hand at the right end); no other block enters it.
 	var band := Rect2(x0, y1 - HAND_BAND_H, x1 - x0, HAND_BAND_H)
+	var slot_y := band.position.y + (HAND_BAND_H - HAND_SLOT) * 0.5
+	var hand_l := Rect2(x0 + HAND_SLOT_MARGIN, slot_y, HAND_SLOT, HAND_SLOT)
+	var hand_r := Rect2(x1 - HAND_SLOT_MARGIN - HAND_SLOT, slot_y, HAND_SLOT, HAND_SLOT)
 	# The top tape sits in the strip between the gear and the minimap,
 	# centred on the screen when it fits there.
 	var strip_l := gear.end.x + 10.0
@@ -131,7 +140,43 @@ static func layout_rects(vp: Vector2, inset: Vector4 = Vector4.ZERO) -> Dictiona
 	if text.end.x + 10.0 > minimap.position.x:
 		text.position.y = maxf(text.position.y, minimap.end.y + 8.0)
 	return {"gear": gear, "htape": htape, "vtape": vtape, "minimap": minimap,
-		"meters": meters, "text": text, "band": band}
+		"meters": meters, "text": text, "band": band, "hand_l": hand_l, "hand_r": hand_r,
+		"ring_l": ring_rect(hand_l, true), "ring_r": ring_rect(hand_r, false)}
+
+
+## Centres of the four ring-command items around a hand icon `slot`: on a
+## circle of RING_R, the first straight above the icon, the rest fanning
+## toward the screen centre (right of the icon for the left hand, left of it
+## for the right hand) down to just below the icon's own height.
+static func ring_item_centers(slot: Rect2, left_hand: bool, count: int = 4) -> PackedVector2Array:
+	var c := slot.get_center()
+	var sgn := 1.0 if left_hand else -1.0
+	var out := PackedVector2Array()
+	for i in count:
+		var a := deg_to_rad(RING_STEP_DEG * float(i))
+		out.append(c + Vector2(sgn * sin(a), -cos(a)) * RING_R)
+	return out
+
+
+## Everything the open ring covers: the icon and all items. It overlaps the
+## cheat-sheet, the tapes and the text only while the ring is open.
+static func ring_rect(slot: Rect2, left_hand: bool) -> Rect2:
+	var r := slot
+	for p in ring_item_centers(slot, left_hand):
+		r = r.merge(Rect2(p - Vector2.ONE * RING_ITEM_R, Vector2.ONE * RING_ITEM_R * 2.0))
+	return r
+
+
+## Index of the ring item under `p`, or -1.
+static func ring_pick(centers: PackedVector2Array, p: Vector2) -> int:
+	var best := -1
+	var best_d := RING_HIT_R
+	for i in centers.size():
+		var d := centers[i].distance_to(p)
+		if d <= best_d:
+			best_d = d
+			best = i
+	return best
 
 
 ## Safe-area inset (left, top, right, bottom) in viewport units from the

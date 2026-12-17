@@ -410,6 +410,9 @@ func _check_controls() -> void:
 	# Touch: left-half drag is the move stick; a two-finger downward
 	# swipe on the right half fires the right hand's tool (stub).
 	var vp := _player.get_viewport().get_visible_rect().size
+	# The headless viewport is a 64x64 dummy where the hand icons would cover
+	# the whole width; lay them out as on a real screen for the swipe.
+	(_main.get("_hand_ui") as Node).set("vp_override", Vector2(1280, 720))
 	_player.call("_input", _touch(0, Vector2(vp.x * 0.25, vp.y * 0.5), true))
 	_player.call("_input", _drag(0, Vector2(vp.x * 0.25 + 60, vp.y * 0.5), Vector2(60, 0)))
 	var stick: Vector2 = _player.get("_touch_move")
@@ -423,6 +426,115 @@ func _check_controls() -> void:
 	_player.call("_input", _touch(2, Vector2(vp.x * 0.80, vp.y * 0.42 + 110), false))
 	print("FUNC touch tool swipe: count=", _player.get("tool_use_count"),
 		" hand=", _player.get("last_tool_hand"))
+	(_main.get("_hand_ui") as Node).set("vp_override", Vector2.ZERO)
+
+
+## Hand tools (Issue #9): state, long press, ring pick, claim, fades, keys.
+func _check_hand_tools() -> void:
+	var hui: Node = _main.get("_hand_ui")
+	var HT = load("res://hand_tools.gd")
+	var SF = load("res://sf_tool.gd")
+	var hvs = load("res://hud_view.gd")
+	print("FUNC tools: count=", SF.COUNT, " names=", SF.NAMES, " start_left=", HT.tool_of("left"),
+		" start_right=", HT.tool_of("right"), " (all held from the start)")
+	# The settings popup the gear test opened must not own input here.
+	# (The gear test queued a click that opens it a frame later.)
+	var setui := _settings_ui()
+	for k in 3:
+		await get_tree().process_frame
+	if setui != null:
+		setui.call("close_popup")
+	hui.set("vp_override", Vector2(800, 360))
+	var sl: Rect2 = hui.call("slot_rect", "left")
+	var sr: Rect2 = hui.call("slot_rect", "right")
+	var changes := []
+	hui.connect("tool_changed", func(h: String, i: int) -> void: changes.append([h, i]))
+	# Touch long press on the left icon, drag onto item 3, release: left holds 3.
+	var lc: Vector2 = sl.get_center()
+	hui.call("_input", _touch(11, lc, true))
+	var claimed: bool = hui.get("_ptr_kind") == "touch"
+	await _wait_phys(0.1)
+	var open_early: bool = hui.call("ring_open")
+	await _wait_phys(0.45)
+	var open_held: bool = hui.call("ring_open")
+	var items: PackedVector2Array = hui.call("ring_centers", "left")
+	hui.call("_input", _drag(11, items[3], Vector2.ZERO))
+	var hov: int = hui.get("hover")
+	await _wait_phys(0.2)
+	var ring_a_open := float(hui.get("_ring_a"))
+	hui.call("_input", _touch(11, items[3], false))
+	print("FUNC tools long press: claimed=", claimed, " open_at_0.1s=", open_early, " open_at_0.55s=", open_held,
+		" hover=", hov, " ring_alpha_open=", snappedf(ring_a_open, 0.01), " left_now=", HT.tool_of("left"),
+		" right_untouched=", HT.tool_of("right"), " changes=", changes)
+	await _wait_phys(0.05)
+	var fade_mid := float(hui.get("_slot_a")["left"])
+	await _wait_phys(0.5)
+	print("FUNC tools fades: ring_closed=", not hui.call("ring_open"), " ring_alpha_after=", snappedf(float(hui.get("_ring_a")), 0.01),
+		" slot_alpha_mid=", snappedf(fade_mid, 0.01), " icon_shown_left=", hui.get("_shown")["left"],
+		" slot_alpha_end=", snappedf(float(hui.get("_slot_a")["left"]), 0.01), " (icon dims out then in, no pop)")
+	# A short tap opens nothing and changes nothing.
+	var before: int = HT.tool_of("right")
+	hui.call("_input", _touch(12, sr.get_center(), true))
+	await _wait_phys(0.1)
+	hui.call("_input", _touch(12, sr.get_center(), false))
+	print("FUNC tools tap: ring_open=", hui.call("ring_open"), " right_unchanged=", HT.tool_of("right") == before)
+	# Release away from every item closes the ring and changes nothing; the
+	# same tool can be held in both hands (right picks what left holds).
+	hui.call("_input", _touch(13, sr.get_center(), true))
+	await _wait_phys(0.5)
+	var open_r: bool = hui.call("ring_open")
+	var ri: PackedVector2Array = hui.call("ring_centers", "right")
+	hui.call("_input", _drag(13, ri[0] + Vector2(0, -80), Vector2.ZERO))
+	var hov_away: int = hui.get("hover")
+	hui.call("_input", _touch(13, ri[0] + Vector2(0, -80), false))
+	var unchanged: bool = HT.tool_of("right") == before
+	hui.call("_input", _touch(14, sr.get_center(), true))
+	await _wait_phys(0.5)
+	hui.call("_input", _drag(14, ri[3], Vector2.ZERO))
+	hui.call("_input", _touch(14, ri[3], false))
+	print("FUNC tools release: open=", open_r, " hover_away=", hov_away, " away_keeps_tool=", unchanged,
+		" same_tool_both_hands=", HT.tool_of("left") == 3 and HT.tool_of("right") == 3)
+	# Claim: a press on an icon is the HUD's; a press elsewhere is not.
+	hui.call("_input", _touch(15, sl.end + Vector2(200, -20), true))
+	var elsewhere: bool = hui.get("_ptr_kind") == ""
+	hui.call("_input", _touch(15, sl.end + Vector2(200, -20), false))
+	hui.call("_input", _touch(16, sr.get_center(), true))
+	var claimed_r: bool = hui.get("_ptr_kind") == "touch"
+	hui.call("_input", _touch(16, sr.get_center(), false))
+	print("FUNC tools claim: icon_claimed=", claimed_r, " elsewhere_not_claimed=", elsewhere)
+	# Keys: hold Z, wait, press 2 -> left holds tool 1; release Z.
+	var kz := InputEventKey.new()
+	kz.keycode = KEY_Z
+	kz.pressed = true
+	hui.call("_input", kz)
+	await _wait_phys(0.5)
+	var open_key: bool = hui.call("ring_open")
+	var k2 := InputEventKey.new()
+	k2.keycode = KEY_2
+	k2.pressed = true
+	hui.call("_input", k2)
+	var after_key: int = HT.tool_of("left")
+	var closed_on_pick: bool = not hui.call("ring_open")
+	var kzu := InputEventKey.new()
+	kzu.keycode = KEY_Z
+	kzu.pressed = false
+	hui.call("_input", kzu)
+	print("FUNC tools keys: open_after_hold=", open_key, " left_after_key_2=", after_key, " closed_on_pick=", closed_on_pick,
+		" idle_after_release=", hui.get("_ptr_kind") == "")
+	# The two-finger swipe uses the hand's current tool (names its tool).
+	print("FUNC tools swipe: names=", SF.tool_name(HT.tool_of("right")), "/", SF.tool_name(HT.tool_of("left")))
+	hui.set("vp_override", Vector2.ZERO)
+	# Pure ring geometry at 800x360 (left hand): items on a circle of RING_R.
+	var gl: PackedVector2Array = hvs.ring_item_centers(sl, true, 4)
+	var on_circle := true
+	for g in gl:
+		on_circle = on_circle and absf(g.distance_to(sl.get_center()) - hvs.RING_R) < 0.01
+	print("FUNC tools ring geometry: on_circle=", on_circle, " item0_above=", gl[0].x == sl.get_center().x and gl[0].y < sl.get_center().y,
+		" fan_toward_centre=", gl[3].x > gl[0].x)
+	HT.set_tool("left", 0)
+	HT.set_tool("right", 1)
+	if setui != null:
+		setui.call("close_popup")
 
 
 func _settings_ui() -> Node:
@@ -514,11 +626,42 @@ func _check_hud() -> void:
 					" gap_to_text_bottom=", hk.position.y - (tx.position.y + 81.0), " gap_to_meters=", hk.position.x - (r["meters"] as Rect2).end.x)
 			hv_node.set("touch", false)
 			hv_node.set("esc", false)
+			# Hand-tool icons: inside the band, inside the safe area, clear of
+			# every other block and of each other. The open ring (icon plus the
+			# four items) must stay on screen and the two rings must not meet;
+			# it may cover the other blocks, but only while it is open.
+			var sl: Rect2 = r["hand_l"]
+			var sr: Rect2 = r["hand_r"]
+			var band_r: Rect2 = r["band"]
+			var slot_hits := []
+			for sk in ["hand_l", "hand_r"]:
+				if not band_r.encloses(r[sk] as Rect2):
+					slot_hits.append(sk + "/outside_band")
+				for ok in ["htape", "vtape", "minimap", "meters", "gear", "text"]:
+					if (r[sk] as Rect2).intersects(r[ok] as Rect2):
+						slot_hits.append(sk + "/" + ok)
+				for tch2 in [false, true]:
+					if (r[sk] as Rect2).intersects(help_by_kind[tch2] as Rect2):
+						slot_hits.append(sk + "/help")
+			if sl.intersects(sr):
+				slot_hits.append("hand_l/hand_r")
+			var ring_in := safe.grow(0.01).encloses(r["ring_l"] as Rect2) and safe.grow(0.01).encloses(r["ring_r"] as Rect2)
+			var ring_apart := not (r["ring_l"] as Rect2).intersects(r["ring_r"] as Rect2)
+			var centers_l: PackedVector2Array = view.call("ring_item_centers", sl, true, 4)
+			var items_apart := true
+			for ia in 4:
+				for ib in range(ia + 1, 4):
+					items_apart = items_apart and centers_l[ia].distance_to(centers_l[ib]) > 2.0 * hv.RING_ITEM_R
+				items_apart = items_apart and centers_l[ia].distance_to(sl.get_center()) > hv.RING_ITEM_R + 20.0
+			print("FUNC hud hand slots ", int(vp.x), "x", int(vp.y), " inset=", inset, ": slot_clear=", slot_hits.is_empty(),
+				" hits=", slot_hits, " ring_in_screen=", ring_in, " rings_apart=", ring_apart, " ring_items_apart=", items_apart,
+				" slot_l=", sl, " slot_r=", sr, " ring_l=", r["ring_l"], " ring_r=", r["ring_r"])
 			print("FUNC hud layout ", int(vp.x), "x", int(vp.y), " inset=", inset, ": overlaps=", overlaps, " hits=", hit,
 				" band_clear=", not hit.any(func(h): return h.contains("band")),
 				" gear_same=", gear_same, " popup_ok=", popup_ok, " help_in_screen=", help_ok,
 				" blocks_in_screen=", in_screen, " band=", r["band"], " help_keys=", help_by_kind[false], " help_touch=", help_by_kind[true], " htape=", r["htape"],
 				" vtape=", r["vtape"], " minimap=", r["minimap"], " gear=", r["gear"], " meters=", r["meters"], " text=", r["text"])
+	await _check_hand_tools()
 	# Live feed: after a second of play the view must hold the rock's
 	# position, all 9 debris rocks for the minimap, and finite angles.
 	# The rock is still easing off its burn-test drift here and the

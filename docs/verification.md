@@ -40,7 +40,8 @@ It prints `FUNC ...` lines. What it covers and the values it is expected to repo
 - avatar systems: face variants (girl locks, monster horns), blink lid, sole-thruster material, emblem texture, hagoromo (2 ribbons x 38 vertices, live: max vertex move >1 m across a drape-to-drift sample), sleeve pivots;
 - front cloth: 2 panels, 2 collar strips (46 vertices each), mask present (246 vertices), mask lip 39.5 deg at the bottom vs 44.3 deg at the top, face and lid pitch equal per variant;
 - controls ([movement.md](movement.md)): the facet angle does not change during a walk (0.0 rad) and the world look direction stays put across a rebase; ground dash ~2.9 m in 0.4 s and drift dash ~2.7 m, both cooldown-gated; shift 9.2 m from the TPS camera (12 m from the camera), gas 30 to 25, second shift blocked; surface-aimed shift stops with >= 0.6 m clearance; gas-starved and drained-before-execution shifts abort free; touch move stick reads (0.67, 0) for a 60 px drag; a two-finger swipe fires the right hand's tool once;
-- HUD ([hud.md](hud.md), [hud-view.md](hud-view.md)): azimuths inner 0 / hem 90 / outer 180 / hem 270, elevations +90 / 0 / -90, layout non-overlap in all 7 layouts and both input kinds, the live feed holds 9 debris rocks.
+- hand tools ([hud.md](hud.md)): 4 tools held from the start (left 0, right 1); a 0.4 s long press on an icon claims the touch and opens the ring (not open at 0.1 s), dragging onto item 3 and releasing makes the left hand hold it (right untouched, `tool_changed` emitted once) and the icon dims out and back; a short tap changes nothing; releasing off every item changes nothing; both hands can hold the same tool; a press away from the icons is not claimed; Z held opens the ring and key 2 picks tool 1; ring items sit on a circle of 90;
+- HUD ([hud.md](hud.md), [hud-view.md](hud-view.md)): azimuths inner 0 / hem 90 / outer 180 / hem 270, elevations +90 / 0 / -90, layout non-overlap in all 7 layouts and both input kinds (hand-tool icons clear of every block, open rings on screen and apart), the live feed holds 9 debris rocks.
 
 Run it after any change to player, asteroid, HUD or main. The figures above were last recorded in the pass that introduced each check; the harness itself is the source of truth.
 
@@ -63,6 +64,7 @@ Each `shots_*.tscn` renders fixed framings (clock pinned through `meteor_time_ov
 | `shots_v13` | front cloth and mask portraits |
 | `shots_v14` | mask chin framing, blink lid through the hole |
 | `shots_v15` | HUD in landscape and portrait |
+| `shots_tool9` | hand-tool icons and an open ring; user args `NAME [touch] [ring_l\|ring_r] [key]` -> `shots/tool9/NAME.jpg` |
 | `shots_hud63` | HUD at a given resolution; user args `NAME [touch] [popup]` -> `shots/hud63/NAME.jpg` |
 | `shots_skirt`, `shots_kimono`, `shots_ears`, `shots_mote`, `shots_fade` | before/after pairs for the skirt, kimono flutter, ears, uchumushi count, fades |
 | `check_ears` | ear base ring vs the real helmet faces |
