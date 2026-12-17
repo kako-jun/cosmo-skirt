@@ -1,0 +1,17 @@
+# Performance: one configuration, no quality settings
+
+There are no quality tiers and no `?quality=` parameter (Issue #30). Every device, PC or phone, runs the fastest configuration, set in `main.gd`:
+
+- the 3D view renders at **0.6x resolution** (`SCALE_3D`); the HUD and the settings UI stay at native resolution ([ui.md](ui.md));
+- the sky's radiance cubemap is the smallest size (`SKY_RADIANCE_SIZE` 32): the sky shader uses `TIME`, so Godot would re-render a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, only roughness-1.0 materials, no reflections), and the change is invisible;
+- anything else measured to cost frame time without a visible change is applied unconditionally.
+
+The target is 60 fps on phones in the browser. The measurements behind these choices are in the Issue #30 comments; screenshots in `shots/perf30/` (`shots/perf28/` is from the retired quality tiers of Issue #28).
+
+## Budget (measured 2026-12-13, Phase 1.6; the avatar has grown since)
+
+- Whole scene static: **27,200 triangles / ~26 mesh draw calls** (shell 13,782; CSG body 2,258; pebbles 6,160 in 1 draw; debris 1,260 in 1 draw; moss 1,728; avatar ~2,000 at that time). The engine's Performance monitors under real rendering read 25,814 primitives / 51 draw calls per frame at 1280x720.
+- Avatar: 5,406 triangles at the Phase 1.7 measurement (scene about 30 k), plus about 500 triangles / 8 draw calls for hagoromo and sleeves; the skirt is 1 draw call (~0.19 ms CPU per frame natively); cat ears 112 triangles, 1 draw call; uchumushi 70 motes, 2 draw calls.
+- Sky: about 4 fbm evaluations plus hash star layers per pixel. Galaxies are gated by an angular test, so only pixels inside a disc pay for noise; the extra giant-nebula blob reuses the already-computed fields.
+- Per-frame CPU for cloth (hagoromo, collar strips, skirt) stops while the body is hidden (FPS).
+- Benchmarks: `tools_shots/bench_skirt.tscn`, `tools_shots/bench_kimono.tscn`.
