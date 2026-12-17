@@ -25,7 +25,7 @@ const GEAR_TOP := 6.0
 const COL_PANEL := Color(0.03, 0.05, 0.11, 0.97)
 const COL_EDGE := Color(0.55, 0.65, 0.88, 0.55)
 const COL_TEXT := Color(0.88, 0.90, 0.96, 0.95)
-const COL_GEAR_BG := Color(0.03, 0.05, 0.11, 0.58)
+const COL_GEAR_OUTLINE := Color(0.0, 0.0, 0.04, 0.7)
 
 var _gear: Control
 var _overlay: Control
@@ -144,16 +144,19 @@ func _safe_inset(vp: Vector2) -> Vector4:
 
 
 func _draw_gear() -> void:
-	var r := Rect2(Vector2.ZERO, _gear.size)
-	_gear.draw_rect(r, COL_GEAR_BG)
-	_gear.draw_rect(r, COL_EDGE, false, 1.0)
-	var c := r.get_center()
-	_gear.draw_arc(c, 9.5, 0.0, TAU, 28, COL_TEXT, 3.5, true)
-	for i in 8:
-		var a := TAU * float(i) / 8.0
-		var dir := Vector2(cos(a), sin(a))
-		_gear.draw_line(c + dir * 9.5, c + dir * 14.5, COL_TEXT, 4.0, true)
-	_gear.draw_circle(c, 3.5, COL_TEXT)
+	# Glyph only (no button frame or background). The control keeps its full
+	# GEAR_SIZE as an invisible tap area. A thin dark outline keeps the glyph
+	# readable over a bright sky.
+	var c := Rect2(Vector2.ZERO, _gear.size).get_center()
+	for pass_i in 2:
+		var o := 2.5 if pass_i == 0 else 0.0
+		var col := COL_GEAR_OUTLINE if pass_i == 0 else COL_TEXT
+		_gear.draw_arc(c, 9.5, 0.0, TAU, 28, col, 3.5 + o * 2.0, true)
+		for i in 8:
+			var a := TAU * float(i) / 8.0
+			var dir := Vector2(cos(a), sin(a))
+			_gear.draw_line(c + dir * (9.5 - o), c + dir * (14.5 + o), col, 4.0 + o * 2.0, true)
+		_gear.draw_circle(c, 3.5 + o, col)
 
 
 func _on_gear_input(event: InputEvent) -> void:
