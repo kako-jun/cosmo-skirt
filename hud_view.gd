@@ -6,7 +6,8 @@ extends Control
 ##   - top edge:    a long horizontal direction tape (compass grammar)
 ##   - right edge:  a vertical direction tape (aviation altitude-tape
 ##                  grammar), centred on the right edge
-##   - bottom-left: a radar-style minimap (inner side up)
+##   - top-right:   a radar-style minimap (inner side up)
+##   - top-left:    the settings gear (settings_ui.gd), meters below it
 ##   - left edge:   air / potato-gas meter bars (the numeric labels
 ##                  live in hud.gd, the bars are drawn here)
 ##
@@ -17,6 +18,13 @@ extends Control
 
 const MAP_SIZE := 150.0
 const MAP_SIZE_COMPACT := 96.0  # Short landscape screens (see layout_rects).
+const MAP_SIZE_NARROW := 112.0  # Portrait phones (width under 480).
+const TEXT_W := 250.0  # Status text column (hud.gd): width, and height of mode + 2 lines.
+const TEXT_H := 82.0
+const HAND_BAND_H := 64.0  # Reserved bottom band (UI units), empty for now.
+const GEAR_SIZE := 52.0  # Settings gear tap area, UI units (settings_ui.gd).
+const GEAR_MARGIN := 8.0
+const GEAR_TOP := 6.0
 const MAP_RANGE := 48.0  # Metres from the player to the minimap rim.
 const METER_COL_W := 22.0
 const METER_GAP := 8.0
@@ -85,22 +93,65 @@ func _lerp_deg(a: float, b: float, w: float) -> float:
 
 ## The layout is a pure function of the viewport size so the harness
 ## can assert the elements never collide, in either orientation.
-func layout_rects(vp: Vector2) -> Dictionary:
+static func layout_rects(vp: Vector2, inset: Vector4 = Vector4.ZERO) -> Dictionary:
+	# `inset` = safe-area inset (left, top, right, bottom): every block is
+	# placed inside the safe rect, so a notch never covers the HUD.
 	# Compact = a landscape screen with little height (phone on its side):
-	# the minimap shrinks and moves to the bottom-right, under the vertical
-	# tape, so the left column (status + meters) keeps its room.
+	# the minimap shrinks.
+	var x0 := inset.x
+	var y0 := inset.y
+	var x1 := vp.x - inset.z
+	var y1 := vp.y - inset.w
 	var compact := vp.x > vp.y and vp.y < 480.0
-	var htape_w := clampf(vp.x - 340.0, 220.0, 620.0)
-	var htape := Rect2((vp.x - htape_w) * 0.5, 6.0, htape_w, 40.0)
+	var gear := Rect2(x0 + GEAR_MARGIN, y0 + GEAR_TOP, GEAR_SIZE, GEAR_SIZE)
+	var msize := MAP_SIZE_COMPACT if compact else (MAP_SIZE_NARROW if vp.x < 480.0 else MAP_SIZE)
+	var minimap := Rect2(x1 - 16.0 - msize, y0 + 6.0, msize, msize)
+	# The bottom band is reserved for the hand-tool icons (left and right
+	# ends); nothing is drawn in it for now and no other block enters it.
+	var band := Rect2(x0, y1 - HAND_BAND_H, x1 - x0, HAND_BAND_H)
+	# The top tape sits in the strip between the gear and the minimap,
+	# centred on the screen when it fits there.
+	var strip_l := gear.end.x + 10.0
+	var strip_r := minimap.position.x - 10.0
+	var htape_w := clampf(vp.x - 340.0, 150.0, 620.0)
+	htape_w = minf(htape_w, strip_r - strip_l)
+	var htape_x := clampf((x0 + x1 - htape_w) * 0.5, strip_l, strip_r - htape_w)
+	var htape := Rect2(htape_x, y0 + 6.0, htape_w, 40.0)
+	# The vertical tape is centred on the right edge, below the minimap and
+	# above the band.
 	var vtape_h := (110.0 if compact else clampf(vp.y * 0.38, 150.0, 280.0))
-	var vtape := Rect2(vp.x - 54.0, (vp.y - vtape_h) * 0.5, 44.0, vtape_h)
-	var msize := MAP_SIZE_COMPACT if compact else MAP_SIZE
-	var minimap := Rect2(16.0, vp.y - 16.0 - msize, msize, msize)
-	if compact:
-		minimap.position.x = vp.x - 16.0 - msize
-	# Fixed top-left, left of the text column (hud.gd shifts it to meters.end.x).
-	var meters := Rect2(16.0, 46.0, METER_W, METER_BAR_H + 30.0)
-	return {"htape": htape, "vtape": vtape, "minimap": minimap, "meters": meters}
+	var vtape_y := maxf((y0 + y1 - vtape_h) * 0.5, minimap.end.y + 8.0)
+	vtape_y = minf(vtape_y, band.position.y - 8.0 - vtape_h)
+	var vtape := Rect2(x1 - 54.0, vtape_y, 44.0, vtape_h)
+	# Top-left under the gear, left of the text column.
+	var meters := Rect2(x0 + 16.0, gear.end.y + 8.0, METER_W, METER_BAR_H + 30.0)
+	# The status text column sits right of the meters, level with them; where
+	# the minimap reaches over it (narrow portrait) it moves below the minimap.
+	var text := Rect2(meters.end.x + 14.0, meters.position.y, TEXT_W, TEXT_H)
+	if text.end.x + 10.0 > minimap.position.x:
+		text.position.y = maxf(text.position.y, minimap.end.y + 8.0)
+	return {"gear": gear, "htape": htape, "vtape": vtape, "minimap": minimap,
+		"meters": meters, "text": text, "band": band}
+
+
+## Safe-area inset (left, top, right, bottom) in viewport units from the
+## display's safe area (notch, status bar, rounded corners). Zero when the
+## platform reports nothing usable (Web usually returns an empty/zero rect).
+static func safe_inset(vp: Vector2) -> Vector4:
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	var win := Vector2(DisplayServer.window_get_size())
+	if safe.size.x <= 0.0 or safe.size.y <= 0.0 or win.x <= 0.0 or win.y <= 0.0:
+		return Vector4.ZERO
+	if safe.end.x > win.x + 1.0 or safe.end.y > win.y + 1.0:
+		return Vector4.ZERO  # The safe area must lie inside the window.
+	var s := Vector2(vp.x / win.x, vp.y / win.y)
+	var l := maxf(safe.position.x, 0.0) * s.x
+	var t := maxf(safe.position.y, 0.0) * s.y
+	var r := maxf(win.x - safe.end.x, 0.0) * s.x
+	var b := maxf(win.y - safe.end.y, 0.0) * s.y
+	if l + r >= vp.x * 0.5 or t + b >= vp.y * 0.5:
+		return Vector4.ZERO  # Implausible rect: ignore it.
+	return Vector4(l, t, r, b)
 
 
 func _process(delta: float) -> void:
@@ -127,7 +178,7 @@ func _draw() -> void:
 	var vp := size
 	if vp.x < 10.0 or vp.y < 10.0:
 		return
-	var rects := layout_rects(vp)
+	var rects := layout_rects(vp, safe_inset(vp))
 	var font := get_theme_default_font()
 	_draw_htape(rects["htape"], font)
 	_draw_vtape(rects["vtape"], font)
@@ -234,7 +285,7 @@ func _draw_vtape(r: Rect2, font: Font) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Minimap (bottom-left, inner side up)
+# Minimap (top-right, inner side up)
 # ---------------------------------------------------------------------------
 
 func _draw_minimap(r: Rect2, font: Font) -> void:
