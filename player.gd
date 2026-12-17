@@ -445,6 +445,18 @@ func _seam_phi(y: float) -> float:
 ## wearer's-right side. Rows run from y_top down to y_bot.
 func _front_panel_mesh(r_off: float, rows: int, cols: int,
 		y_top: float, y_bot: float, over: bool) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+		_front_panel_arrays(r_off, rows, cols, y_top, y_bot, over, false))
+	return mesh
+
+
+## Surface arrays of a front panel. With flutter, the over panel's
+## free side (toward the seam, lower half) lifts off the chest by
+## _panel_lift (Issue #42); the lift is never negative, so the panel
+## never sinks below its base shell.
+func _front_panel_arrays(r_off: float, rows: int, cols: int,
+		y_top: float, y_bot: float, over: bool, flutter: bool) -> Array:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -459,7 +471,10 @@ func _front_panel_mesh(r_off: float, rows: int, cols: int,
 			hi = seam
 		for i in cols + 1:
 			var phi := lerpf(lo, hi, float(i) / cols)
-			var s := _chest_surf(phi, y, r_off)
+			var off := r_off
+			if flutter:
+				off += _panel_lift(phi, y)
+			var s := _chest_surf(phi, y, off)
 			verts.append(s[0])
 			normals.append(s[1])
 			uvs.append(Vector2(float(i) / cols, float(j) / rows))
@@ -476,9 +491,108 @@ func _front_panel_mesh(r_off: float, rows: int, cols: int,
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
+	return arrays
+
+
+## Kimono flutter (Issue #42). How far the over panel's cloth lifts off
+## the chest at (phi, y): zero at the wearer's-left side, the neck and
+## the obi tuck, growing toward the seam edge and the lower half — the
+## free edge of a kimono. Always >= 0 (the base shell is the floor, so
+## nothing sinks into the chest). Slow travelling sines, stronger with
+## walking / zero-G; at rest only a faint drift remains.
+const PANEL_FLUTTER_AMP := 0.036   # Max lift of the free edge (m). 0 = off.
+const PANEL_FLUTTER_REST := 0.45   # Share of the flutter left at rest.
+const PANEL_FLOAT_LIFT := 0.020    # Extra lift of the free edge in zero-G.
+const PANEL_SHIFT := 0.30          # Sideways slide toward the seam per metre of lift (the hem "turns up").
+const RIB_WAVE_GAIN := 3.2         # Collar-strip wave amplitude vs the old one.
+const RIB_ROOM := 0.030            # Extra headroom above the panel for the strips.
+const PANEL_ROWS := 10
+const PANEL_COLS := 12
+var _panel_energy := 0.0
+
+
+## Where the flutter applies: 0 at the wearer's-left side, the neck, and
+## the obi tuck (the bottom row returns to 0 so the hem stays tucked
+## behind the obi), up to 1 on the free edge in the lower half.
+func _panel_lift_weight(phi: float, y: float) -> float:
+	var u := clampf((phi + 56.0) / (_seam_phi(y) + 56.0), 0.0, 1.0)
+	var vr := clampf((0.315 - y) / 0.375, 0.0, 1.0)
+	return smoothstep(0.30, 1.0, u) * smoothstep(0.20, 0.60, vr) * (1.0 - smoothstep(0.86, 1.0, vr))
+
+
+func _panel_lift(phi: float, y: float) -> float:
+	return _panel_lift_w(_panel_lift_weight(phi, y), phi, y)
+
+
+func _panel_lift_w(w: float, phi: float, y: float) -> float:
+	if w <= 0.0:
+		return 0.0
+	var vr := clampf((0.315 - y) / 0.375, 0.0, 1.0)
+	var u := clampf((phi + 56.0) / (_seam_phi(y) + 56.0), 0.0, 1.0)
+	var wave := 0.5 + 0.5 * sin(_anim_t * 1.7 - vr * 4.2 + u * 2.4)
+	wave += 0.25 * sin(_anim_t * 2.9 - vr * 6.0 + 1.3)
+	var lift := PANEL_FLUTTER_AMP * w * (0.35 + 0.65 * clampf(wave, 0.0, 1.5)) * _panel_energy
+	lift += PANEL_FLOAT_LIFT * _float_amt * w
+	return maxf(lift, 0.0)
+
+
+var _panel_arrays: Array = []                 # Rest arrays of the over panel.
+var _panel_free_idx := PackedInt32Array()     # Vertices that can lift.
+var _panel_free_phi := PackedFloat32Array()
+var _panel_free_y := PackedFloat32Array()
+var _panel_free_w := PackedFloat32Array()
+
+
+func _update_front_panels() -> void:
+	if _front_panel_meshes.size() < 2:
+		return
+	if _panel_arrays.is_empty():
+		_panel_arrays = _front_panel_arrays(0.016, PANEL_ROWS, PANEL_COLS, 0.315, -0.06, true, false)
+		for j in PANEL_ROWS + 1:
+			var y := lerpf(0.315, -0.06, float(j) / PANEL_ROWS)
+			var seam := _seam_phi(y)
+			for i in PANEL_COLS + 1:
+				var phi := lerpf(-56.0, seam, float(i) / PANEL_COLS)
+				var w := _panel_lift_weight(phi, y)
+				if w > 0.0:
+					_panel_free_idx.append(j * (PANEL_COLS + 1) + i)
+					_panel_free_phi.append(phi)
+					_panel_free_y.append(y)
+					_panel_free_w.append(w)
+	_panel_energy = PANEL_FLUTTER_REST + (1.0 - PANEL_FLUTTER_REST) * clampf(_swing + _float_amt, 0.0, 1.0)
+	var arrays := _panel_arrays.duplicate()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL].duplicate()
+	var n_free := _panel_free_idx.size()
+	for k in n_free:
+		var phi := _panel_free_phi[k]
+		var lift := _panel_lift_w(_panel_free_w[k], phi, _panel_free_y[k])
+		# The lifted edge also slides toward the seam, so it reads as turned up.
+		var sf := _chest_surf(phi + rad_to_deg(lift * PANEL_SHIFT / 0.30),
+			_panel_free_y[k], 0.016 + lift)
+		verts[_panel_free_idx[k]] = sf[0]
+	# Re-derive the normals of moved vertices from the deformed grid, so the
+	# toon shading follows the cloth instead of staying the flat chest shade.
+	var stride := PANEL_COLS + 1
+	var n_all := verts.size()
+	for k in n_free:
+		var vi := _panel_free_idx[k]
+		var col := vi % stride
+		var row := vi / stride
+		var vu := verts[vi + (1 if col < PANEL_COLS else 0)] - verts[vi - (1 if col > 0 else 0)]
+		var vv := verts[mini(vi + (stride if row < PANEL_ROWS else 0), n_all - 1)] \
+			- verts[maxi(vi - (stride if row > 0 else 0), 0)]
+		var n := vu.cross(vv)
+		if n.length_squared() > 1e-10:
+			n = n.normalized()
+			if n.dot(normals[vi]) < 0.0:
+				n = -n
+			normals[vi] = n
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := _front_panel_meshes[1] as ArrayMesh
+	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
 
 
 ## Kimono front panels （左前）: the wearer's-right panel lies under,
@@ -586,7 +700,8 @@ func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float,
 	_ribbon_meshes.append(mesh)
 	_ribbon_paths.append({"pts": pts, "widths": widths, "phase": phase,
 		"floor_a": floor_a, "floor_b": floor_b, "ceil_b": ceil_b,
-		"tip_t0": tip_t0, "ceil_head": ceil_head})
+		"tip_t0": tip_t0, "ceil_head": ceil_head,
+		"rides_over": floor_a > 0.01})
 
 
 ## The cream collar band as cloth: two segmented strips in the
@@ -670,12 +785,15 @@ func _update_front_ribbons(delta: float) -> void:
 		for j in count:
 			var t := float(j) / float(count - 1)
 			var cp: Vector3 = pts[j]
-			var lift := Skirt.ribbon_lift(_anim_t, t, phase, energy)
+			var lift := Skirt.ribbon_lift(_anim_t, t, phase, energy) * RIB_WAVE_GAIN
 			lift += _float_amt * 0.011 * t * t * t
 			var tip_mix := smoothstep(float(data["tip_t0"]), 1.0, t)
-			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix)
-			var ceil_off := float(data["ceil_b"]) \
-				+ pow(1.0 - tip_mix, 3.0) * float(data["ceil_head"])
+			# The strips ride the over panel, so they rise with its flutter
+			# (floor and ceiling alike: the tuck stays tucked).
+			var pl := _panel_lift(cp.x, cp.y) if data["rides_over"] else 0.0
+			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix) + pl
+			var ceil_off := float(data["ceil_b"]) + pl \
+				+ pow(1.0 - tip_mix, 3.0) * (float(data["ceil_head"]) + RIB_ROOM)
 			var eff_off := clampf(cp.z + lift, floor_off, ceil_off)
 			var s := _chest_surf(cp.x, cp.y, eff_off)
 			var pos: Vector3 = s[0]
@@ -1615,6 +1733,7 @@ func _animate(delta: float) -> void:
 		_update_hagoromo(delta)
 		# Collar cloth (this pass): the kimono front's cream band ripples
 		# gently on the chest, in the same cloth language.
+		_update_front_panels()
 		_update_front_ribbons(delta)
 		_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)
 
