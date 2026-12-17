@@ -148,6 +148,10 @@ There are no quality tiers and no `?quality=` parameter (Issue #30; this replace
 - the sky's radiance cubemap is the smallest size (`SKY_RADIANCE_SIZE`, 32): the sky shader uses `TIME`, so Godot re-rendered a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, only roughness-1.0 materials, no reflections used), and the change is invisible;
 - anything else that was measured to cost frame time without a visible change is applied unconditionally (see the Issue #30 comments for the measurements).
 
+### UI scale (HUD and settings follow the screen)
+
+The HUD, the gear and the settings popup are laid out in "UI units". `main.gd` sets the window's content scale factor so one unit is one CSS pixel on the web (`factor = devicePixelRatio`), capped so the short side of the screen is never fewer than 420 units (`UI_MIN_SHORT`; the HUD blocks need that much room, a phone in landscape is the tight case). A dpr-1 desktop stays at 1.0 (unchanged); a dpr-3 phone gets about 2.6, so text and the gear are readable and the touch targets are 44+ CSS px. It is independent of the 3D render scale (`SCALE_3D`). Because input positions and deltas arrive in UI units, the look / move / swipe maths in `player.gd` multiplies by `_ui_px()` to keep the touch and mouse-look feel in physical pixels, and `settings_ui.gd` converts back to window pixels when it replays a claimed touch as a mouse click. On touch devices the bottom cheat-sheet is a short touch-gesture line instead of the keyboard list.
+
 ### Settings (gear icon, top-right)
 
 A gear icon is always shown in the top-right corner (clear of the HUD). Pressing it opens a popup over the running game — no scene change. It holds two toggles, **camera up/down invert** and **camera left/right invert**, and a close button (clicking the dimmed area or pressing Esc also closes it). The inversions apply to every look input: mouse look, the touch right-half drag, and the right stick.
