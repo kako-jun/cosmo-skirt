@@ -18,8 +18,8 @@ extends CanvasLayer
 
 const Settings := preload("res://settings.gd")
 
-const GEAR_SIZE := 44.0
-const GEAR_MARGIN := 10.0
+const GEAR_SIZE := 52.0  # UI units; ~45+ CSS px on phones (see main.gd UI scale)
+const GEAR_MARGIN := 8.0
 const GEAR_TOP := 6.0
 
 const COL_PANEL := Color(0.03, 0.05, 0.11, 0.97)
@@ -70,19 +70,19 @@ func _ready() -> void:
 	sb.bg_color = COL_PANEL
 	sb.border_color = COL_EDGE
 	sb.set_border_width_all(1)
-	sb.set_content_margin_all(18)
+	sb.set_content_margin_all(20)
 	_panel.add_theme_stylebox_override("panel", sb)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	center.add_child(_panel)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
-	box.custom_minimum_size = Vector2(250, 0)
+	box.custom_minimum_size = Vector2(300, 0)
 	_panel.add_child(box)
 
 	var title := Label.new()
 	title.text = "設定"
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", 26)
 	box.add_child(title)
 
 	_chk_y = _make_toggle(box, "視点の上下を反転")
@@ -92,7 +92,8 @@ func _ready() -> void:
 
 	var close := Button.new()
 	close.text = "閉じる"
-	close.custom_minimum_size = Vector2(0, 44)
+	close.custom_minimum_size = Vector2(0, 56)
+	close.add_theme_font_size_override("font_size", 20)
 	close.focus_mode = Control.FOCUS_NONE
 	for state in ["normal", "hover", "pressed"]:
 		var bs := StyleBoxFlat.new()
@@ -110,7 +111,8 @@ func _ready() -> void:
 func _make_toggle(parent: Control, text: String) -> CheckButton:
 	var c := CheckButton.new()
 	c.text = text
-	c.custom_minimum_size = Vector2(0, 44)
+	c.custom_minimum_size = Vector2(0, 56)
+	c.add_theme_font_size_override("font_size", 20)
 	c.focus_mode = Control.FOCUS_NONE
 	parent.add_child(c)
 	return c
@@ -146,12 +148,12 @@ func _draw_gear() -> void:
 	_gear.draw_rect(r, COL_GEAR_BG)
 	_gear.draw_rect(r, COL_EDGE, false, 1.0)
 	var c := r.get_center()
-	_gear.draw_arc(c, 8.0, 0.0, TAU, 28, COL_TEXT, 3.0, true)
+	_gear.draw_arc(c, 9.5, 0.0, TAU, 28, COL_TEXT, 3.5, true)
 	for i in 8:
 		var a := TAU * float(i) / 8.0
 		var dir := Vector2(cos(a), sin(a))
-		_gear.draw_line(c + dir * 8.0, c + dir * 12.5, COL_TEXT, 3.5, true)
-	_gear.draw_circle(c, 3.0, COL_TEXT)
+		_gear.draw_line(c + dir * 9.5, c + dir * 14.5, COL_TEXT, 4.0, true)
+	_gear.draw_circle(c, 3.5, COL_TEXT)
 
 
 func _on_gear_input(event: InputEvent) -> void:
@@ -206,6 +208,8 @@ func _input(event: InputEvent) -> void:
 			close_popup()
 			get_viewport().set_input_as_handled()
 		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		Settings.last_touch_msec = Time.get_ticks_msec()
 	var pos := Vector2.ZERO
 	var idx := -1
 	var pressed := false
@@ -238,6 +242,10 @@ func _input(event: InputEvent) -> void:
 
 ## Replay a claimed touch as a left mouse click at the same point.
 func _replay_mouse(pos: Vector2, down: bool) -> void:
+	# `pos` is in UI units (already through the content scale); the injected
+	# events go through the same window->viewport transform again, so give
+	# them in window pixels or they would land at pos / scale.
+	pos = get_viewport().get_final_transform() * pos
 	var m := InputEventMouseMotion.new()
 	m.position = pos
 	m.global_position = pos

@@ -25,6 +25,16 @@ const SettingsUiScript := preload("res://settings_ui.gd")
 const SCALE_3D := 0.6
 const SKY_RADIANCE_SIZE := Sky.RADIANCE_SIZE_32
 
+## UI scale (Issue #33): the HUD and the settings UI are laid out in "UI
+## units". The window's content scale factor maps one unit to dpr physical
+## pixels (one CSS pixel on the web), so a 15-unit label is as big as 15 CSS
+## px on every device, instead of 15 physical px (5 CSS px on a dpr-3 phone).
+## The factor is capped so the SHORT side is never fewer than UI_MIN_SHORT
+## units (the HUD blocks need that much room); a dpr-1 desktop stays at 1.0.
+## Independent of SCALE_3D, which only scales the 3D render.
+const UI_MIN_SHORT := 360.0
+
+var _win: Window
 var _asteroid: Node3D
 var _player: CharacterBody3D
 var _hud: CanvasLayer
@@ -33,6 +43,14 @@ var _uchumushi: Node3D
 
 func _ready() -> void:
 	get_viewport().scaling_3d_scale = SCALE_3D
+	_win = get_window()
+	_win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	_win.content_scale_size = Vector2i.ZERO  # Factor only; no base size.
+	_win.size_changed.connect(_apply_ui_scale)
+	_apply_ui_scale()
+	# The window size may not be final during _ready (the web canvas is
+	# resized right after start): apply once more after the first frame.
+	_apply_ui_scale.call_deferred()
 	_build_environment()
 	_asteroid = AsteroidScript.new()
 	add_child(_asteroid)
@@ -57,6 +75,15 @@ func _ready() -> void:
 	add_child(SettingsUiScript.new())
 
 	print("Cosmo Skirt: main scene ready")
+
+
+func _apply_ui_scale() -> void:
+	var win := _win
+	var short := float(mini(win.size.x, win.size.y))
+	var dpr := maxf(DisplayServer.screen_get_scale(), 1.0)
+	var f := maxf(minf(dpr, short / UI_MIN_SHORT), 1.0)
+	if not is_equal_approx(win.content_scale_factor, f):
+		win.content_scale_factor = f
 
 
 func _build_environment() -> void:
