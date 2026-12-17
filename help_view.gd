@@ -20,10 +20,12 @@ const SHADE := Color(0.0, 0.0, 0.04, 0.7)
 
 ## icon = "cap:<text>" | "mouse" | "touch_move" | "touch_look" | "touch_tool".
 const ITEMS_KEYS := [
-	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上昇"],
+	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上昇"], ["cap:C", "下降"],
 	["cap:Shift", "ダッシュ"], ["cap:Q", "シフト"], ["cap:E", "コケ"],
 	["cap:F", "芋"], ["cap:G", "星"], ["cap:V", "視点切替"],
 ]
+## Shown only while the mouse is captured (the gear cannot be reached then).
+const ITEM_ESC := ["cap:Esc", "解除"]
 const ITEMS_TOUCH := [
 	["touch_move", "移動"], ["touch_look", "視点"], ["touch_tool", "道具"],
 ]
@@ -35,15 +37,28 @@ var touch := false:
 			queue_redraw()
 
 
+## True while the pointer is locked to the game; layout checks force it on.
+var esc := false
+
+
+func _process(_delta: float) -> void:
+	var cap := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if cap != esc:
+		esc = cap
+		queue_redraw()
+
+
 func _items() -> Array:
-	return ITEMS_TOUCH if touch else ITEMS_KEYS
+	if touch:
+		return ITEMS_TOUCH
+	return ITEMS_KEYS + [ITEM_ESC] if esc else ITEMS_KEYS
 
 
 func _icon_w(icon: String, font: Font) -> float:
 	if icon.begins_with("cap:"):
 		return font.get_string_size(icon.substr(4), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14.0
 	if icon.begins_with("touch_"):
-		return 24.0
+		return 30.0
 	return 16.0
 
 
@@ -121,13 +136,13 @@ func _draw() -> void:
 			_draw_icon(item[0], Vector2(x, cy), iw, font)
 			var tx := x + iw + ICON_GAP
 			var base := Vector2(tx, cy + FONT_PX * 0.36)
-			draw_string_outline(font, base, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, 3, SHADE)
+			draw_string_outline(font, base, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, 5, SHADE)
 			draw_string(font, base, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, INK)
 			x = tx + font.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x + ITEM_GAP
 
 
 func _line(a: Vector2, b: Vector2) -> void:
-	draw_line(a, b, SHADE, 3.6, true)
+	draw_line(a, b, SHADE, 4.4, true)
 	draw_line(a, b, INK, 1.8, true)
 
 
@@ -145,7 +160,7 @@ func _rrect(r: Rect2, radius: float) -> void:
 			var a: float = c[1] + (PI * 0.5) * float(k) / 4.0
 			pts.append(c[0] + Vector2(cos(a), sin(a)) * radius)
 	pts.append(pts[0])
-	draw_polyline(pts, SHADE, 3.6, true)
+	draw_polyline(pts, SHADE, 4.4, true)
 	draw_polyline(pts, INK, 1.8, true)
 
 
@@ -160,17 +175,20 @@ func _draw_icon(icon: String, c: Vector2, w: float, font: Font) -> void:
 		_line(Vector2(c.x + 8.0, c.y - 10.0), Vector2(c.x + 8.0, c.y - 2.0))
 		_line(Vector2(c.x + 1.0, c.y - 2.0), Vector2(c.x + 15.0, c.y - 2.0))
 	else:
-		# Touch screen glyph: a phone outline with the touched half tinted.
-		var r := Rect2(c.x + 1.0, c.y - 10.0, 22.0, 20.0)
-		var half := Rect2(r.position.x + (0.0 if icon == "touch_move" else 11.0), r.position.y, 11.0, 20.0)
-		draw_rect(half, Color(INK.r, INK.g, INK.b, 0.6))
+		# Touch screen glyphs: move / look tint the touched half of the
+		# screen; the tool glyph is untinted with two fingers and a long
+		# downward stroke, so the three read as different shapes.
+		var r := Rect2(c.x + 1.0, c.y - 11.0, 28.0, 22.0)
+		var mid := c.x + 15.0
+		if icon != "touch_tool":
+			var hx := r.position.x if icon == "touch_move" else mid
+			draw_rect(Rect2(hx, r.position.y, 14.0, 22.0), Color(INK.r, INK.g, INK.b, 0.7))
 		_rrect(r, 3.0)
-		_line(Vector2(c.x + 12.0, c.y - 10.0), Vector2(c.x + 12.0, c.y + 10.0))
 		if icon == "touch_tool":
-			draw_circle(Vector2(c.x + 15.0, c.y - 4.0), 1.8, INK)
-			draw_circle(Vector2(c.x + 20.0, c.y - 4.0), 1.8, INK)
-			_line(Vector2(c.x + 17.5, c.y - 1.0), Vector2(c.x + 17.5, c.y + 7.0))
-			_line(Vector2(c.x + 15.0, c.y + 4.5), Vector2(c.x + 17.5, c.y + 7.0))
-			_line(Vector2(c.x + 20.0, c.y + 4.5), Vector2(c.x + 17.5, c.y + 7.0))
+			draw_circle(Vector2(mid - 3.5, c.y - 6.0), 2.0, INK)
+			draw_circle(Vector2(mid + 3.5, c.y - 6.0), 2.0, INK)
+			_line(Vector2(mid, c.y - 3.0), Vector2(mid, c.y + 8.0))
+			_line(Vector2(mid - 4.0, c.y + 4.0), Vector2(mid, c.y + 8.0))
+			_line(Vector2(mid + 4.0, c.y + 4.0), Vector2(mid, c.y + 8.0))
 		else:
-			draw_circle(Vector2(half.get_center().x, c.y), 2.2, INK)
+			_line(Vector2(mid, r.position.y), Vector2(mid, r.end.y))

@@ -449,6 +449,7 @@ func _check_hud() -> void:
 		# Operation cheat-sheet (help_view.gd), both input kinds.
 		var hv_node = hud.get("_help_view")
 		var keys := ["htape", "vtape", "minimap", "meters", "gear", "help"]
+		hv_node.set("esc", true)  # worst case: the Esc item is shown
 		var help_ok := true
 		var overlaps := false
 		for tch in [false, true]:
@@ -461,6 +462,7 @@ func _check_hud() -> void:
 					if (r[keys[i]] as Rect2).intersects(r[keys[j]] as Rect2):
 						overlaps = true
 		hv_node.set("touch", false)
+		hv_node.set("esc", false)
 		print("FUNC hud layout ", int(vp.x), "x", int(vp.y), ": overlaps=", overlaps,
 			" help_in_screen=", help_ok, " help=", r["help"], " htape=", r["htape"], " vtape=", r["vtape"], " minimap=", r["minimap"])
 	# Live feed: after a second of play the view must hold the rock's
