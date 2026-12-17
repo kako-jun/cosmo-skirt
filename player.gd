@@ -2381,18 +2381,21 @@ func _spring(pos: Vector3, vel: Vector3, target: Vector3, smooth_time: float,
 
 ## Soft guarantees on the final camera position (see the block above).
 func _cam_constrain(pos: Vector3, eye: Vector3) -> Vector3:
-	var off := pos - eye
-	var d := off.length()
-	if d > 0.001:
-		off = off / d * (CAM_MIN_DIST + _softplus(d - CAM_MIN_DIST, CAM_SOFT_POS))
-		pos = eye + off
-	if in_gravity and asteroid != null and _cam_outside_rock():
-		var rel := pos - asteroid.global_position
-		var r := rel.length()
-		if r > 0.001:
-			var dir := rel / r
-			var f := float(asteroid.call("_collision_radius", dir)) + CAM_CLEARANCE
-			pos = asteroid.global_position + dir * (f + _softplus(r - f, CAM_SOFT_POS))
+	# Two passes: lifting off the ground can bring the camera closer to
+	# the eye, and pushing out from the eye can sink it again.
+	for pass_i in 2:
+		var off := pos - eye
+		var d := off.length()
+		if d > 0.001:
+			off = off / d * (CAM_MIN_DIST + _softplus(d - CAM_MIN_DIST, CAM_SOFT_POS))
+			pos = eye + off
+		if in_gravity and asteroid != null and _cam_outside_rock():
+			var rel := pos - asteroid.global_position
+			var r := rel.length()
+			if r > 0.001:
+				var dir := rel / r
+				var f := float(asteroid.call("_collision_radius", dir)) + CAM_CLEARANCE
+				pos = asteroid.global_position + dir * (f + _softplus(r - f, CAM_SOFT_POS))
 	return pos
 
 

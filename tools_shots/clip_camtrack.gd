@@ -142,6 +142,12 @@ func _run() -> void:
 	print("CAMS ticks=%d avatar top speed=%.1f  camera reaches 90%% of speed at t=%.2fs  after stop: avatar stopped %.2fs after release; camera within 1cm of target %.2fs after the avatar stopped  overshoot=%.3fm" % [_tick, vmax, t90, astop - stop_t, tstop, over])
 	if OS.get_environment("CLIP_ONLY_START") != "":
 		return
+	if OS.get_environment("CLIP_ONLY_GIN") != "":
+		await _gravity()
+		for k in _st:
+			var s2: Dictionary = _st[k]
+			print("CAMT ticks=%d %-12s min clearance=%6.2f min dist=%5.2f max acc=%.0f" % [_tick, k, s2["clr"], s2["dist"], s2["acc"]])
+		return
 	# Look sweep (constant rate up/down) standing.
 	_tp(Vector3(-0.3, 0.9, 0.3).normalized())
 	await _fr(1.5, "settle")
@@ -181,6 +187,23 @@ func _run() -> void:
 		await _fr(0.15, "jump-land")
 		_key(KEY_SPACE, false)
 		await _fr(1.6, "jump-land")
+	await _gravity()
+	# Near the window.
+	for off in [0.25, 0.4, 0.6]:
+		_tp((w + Vector3(0, off, 0)).normalized())
+		await _fr(1.0, "settle")
+		_st.erase("settle")
+		_p.set("_pitch", 0.6)
+		_p.call("set_input_override", Vector3(0, 0, -1), true)
+		await _fr(2.0, "window")
+		_p.call("set_input_override", Vector3.ZERO, false)
+	for k in _st:
+		var s: Dictionary = _st[k]
+		print("CAMT ticks=%d %-12s n=%5d  min clearance=%6.2f  min dist-to-eye=%5.2f  max acc=%7.1f  max jerk=%9.0f  horizon: max rate=%.2f rad/s max accel=%.1f rad/s2" % [_tick, k, s["n"], s["clr"], s["dist"], s["acc"], s["jerk"], s["hr"], s["ha"]])
+
+
+func _gravity() -> void:
+	var w := Vector3(5.5, 0.7, 0.0).normalized()
 	# Gravity boundary in / out with pitch.
 	for pitch in [0.0, 0.8, -0.8]:
 		for i in 3:
@@ -202,15 +225,3 @@ func _run() -> void:
 			for k in int(3.0 * _tick):
 				await get_tree().physics_frame
 				_rec("gravity-out")
-	# Near the window.
-	for off in [0.25, 0.4, 0.6]:
-		_tp((w + Vector3(0, off, 0)).normalized())
-		await _fr(1.0, "settle")
-		_st.erase("settle")
-		_p.set("_pitch", 0.6)
-		_p.call("set_input_override", Vector3(0, 0, -1), true)
-		await _fr(2.0, "window")
-		_p.call("set_input_override", Vector3.ZERO, false)
-	for k in _st:
-		var s: Dictionary = _st[k]
-		print("CAMT ticks=%d %-12s n=%5d  min clearance=%6.2f  min dist-to-eye=%5.2f  max acc=%7.1f  max jerk=%9.0f  horizon: max rate=%.2f rad/s max accel=%.1f rad/s2" % [_tick, k, s["n"], s["clr"], s["dist"], s["acc"], s["jerk"], s["hr"], s["ha"]])
