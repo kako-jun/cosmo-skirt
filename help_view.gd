@@ -3,9 +3,12 @@ extends Control
 ## words only, no sentences. Key caps are line-art key tops, the mouse and
 ## the touch screen are small line glyphs (1.8 px single-colour strokes with
 ## a thin dark under-stroke, no boxes — same style as the meters). Anchored
-## to the bottom-right corner; rows grow upward. The layout is a pure
+## to the right, standing on the reserved hand-tool band (HudView.HAND_BAND_H)
+## at the bottom; rows grow upward. The layout is a pure
 ## function of the viewport so func_check.gd can assert it never overlaps
 ## other HUD parts.
+
+const HudView := preload("res://hud_view.gd")
 
 const FONT_PX := 15
 const CAP_H := 22.0
@@ -13,7 +16,7 @@ const ROW_H := 28.0
 const ICON_GAP := 5.0
 const ITEM_GAP := 14.0
 const MARGIN := 16.0
-const BOTTOM := 10.0
+const BAND_GAP := 6.0  # Between the sheet and the reserved bottom band.
 const INK := Color(0.93, 0.95, 1.0, 0.95)
 const SHADE := Color(0.0, 0.0, 0.04, 0.7)
 
@@ -145,23 +148,32 @@ func _row_w(row: Array, font: Font) -> float:
 	return w
 
 
-## x = left bound, y = right bound of the strip the sheet may use.
-func _avail(vp: Vector2) -> Vector2:
-	return Vector2(MARGIN, vp.x - MARGIN)
+## The sheet's plan for a viewport: `lr` = (left, right) bound of its strip,
+## `rows`, and `top`. The strip is the full width inside the safe area; where
+## that would reach the vertical tape (short screens, 2+ rows) the right bound
+## moves left of the tape.
+func _plan(vp: Vector2, inset: Vector4, font: Font) -> Dictionary:
+	var lr := Vector2(inset.x + MARGIN, vp.x - inset.z - MARGIN)
+	var bottom := vp.y - inset.w - HudView.HAND_BAND_H - BAND_GAP
+	var vtape: Rect2 = HudView.layout_rects(vp, inset)["vtape"]
+	for pass_i in 2:
+		var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
+		var widest := 0.0
+		for r in rows:
+			widest = maxf(widest, _row_w(r, font))
+		var rect := Rect2(lr.y - widest, bottom - ROW_H * rows.size(), widest, ROW_H * rows.size())
+		if pass_i == 1 or not rect.intersects(vtape):
+			return {"lr": lr, "rows": rows, "top": rect.position.y, "rect": rect}
+		lr.y = vtape.position.x - 10.0
+	return {}
 
 
-## Bounding rect of the sheet for a viewport.
-func layout(vp: Vector2) -> Rect2:
+## Bounding rect of the sheet for a viewport and its safe-area inset.
+func layout(vp: Vector2, inset: Vector4 = Vector4.ZERO) -> Rect2:
 	_use_requested = true
-	var font := get_theme_default_font()
-	var lr := _avail(vp)
-	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
-	var widest := 0.0
-	for r in rows:
-		widest = maxf(widest, _row_w(r, font))
-	var h := ROW_H * rows.size()
+	var plan := _plan(vp, inset, get_theme_default_font())
 	_use_requested = false
-	return Rect2(lr.y - widest, vp.y - BOTTOM - h, widest, h)
+	return plan["rect"]
 
 
 func _draw() -> void:
@@ -169,9 +181,10 @@ func _draw() -> void:
 	if vp.x < 10.0 or vp.y < 10.0:
 		return
 	var font := get_theme_default_font()
-	var lr := _avail(vp)
-	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
-	var top := vp.y - BOTTOM - ROW_H * rows.size()
+	var plan := _plan(vp, HudView.safe_inset(vp), font)
+	var lr: Vector2 = plan["lr"]
+	var rows: Array = plan["rows"]
+	var top: float = plan["top"]
 	var items := _items()
 	for ri in rows.size():
 		var row: Array = rows[ri]

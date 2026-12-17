@@ -102,7 +102,7 @@ func _make_label(parent: Control, size: int) -> Label:
 ## The status column follows hud_view.layout_rects()["text"].
 func _place_text() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	var text: Rect2 = (_view.call("layout_rects", vp) as Dictionary)["text"]
+	var text: Rect2 = (_view.call("layout_rects", vp, HudView.safe_inset(vp)) as Dictionary)["text"]
 	_root_box.position = text.position
 
 
@@ -115,7 +115,7 @@ func bind(player: Node3D, asteroid: Node3D) -> void:
 ## Screen rect the cheat-sheet occupies (for the overlap checks).
 func help_rect() -> Rect2:
 	var vp := get_viewport().get_visible_rect().size
-	return _help_view.call("layout", vp)
+	return _help_view.call("layout", vp, HudView.safe_inset(vp))
 
 
 func _process(delta: float) -> void:

@@ -2,9 +2,9 @@ extends CanvasLayer
 ## Cosmo Skirt — settings gear + popup (Issue #30).
 ##
 ## A gear icon sits permanently in the top-left corner (clear of the HUD,
-## see hud_view.layout_rects). Pressing it opens a popup below the gear,
-## right on top of the running game — no scene change, the
-## 3D keeps running behind it. The popup holds the camera-inversion toggles
+## see hud_view.layout_rects). Pressing it opens a popup below the gear, right
+## on top of the running game — no scene change, the 3D keeps running behind
+## it. The popup holds the camera-inversion toggles
 ## and a close button. While it is open Settings.ui_open is true and
 ## player.gd / main.gd ignore look, move and key input; on PC the pointer is
 ## released so the popup can be clicked, and closing it does NOT re-capture
@@ -124,7 +124,7 @@ func _make_toggle(parent: Control, text: String) -> CheckButton:
 
 func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	var inset := _safe_inset(vp)
+	var inset := HudView.safe_inset(vp)
 	_gear.position = gear_rect(inset).position
 	_panel.reset_size()
 	_panel.position = popup_rect(vp, inset, _panel.size).position
@@ -136,31 +136,18 @@ static func gear_rect(inset: Vector4) -> Rect2:
 	return Rect2(inset.x + GEAR_MARGIN, inset.y + GEAR_TOP, GEAR_SIZE, GEAR_SIZE)
 
 
-## The popup hangs under the gear from its left edge, kept on screen.
+## The popup hangs under the gear from its left edge; where it would not fit
+## below the gear (short screens) it goes to the right of the gear instead.
+## Always kept on screen.
 static func popup_rect(vp: Vector2, inset: Vector4, panel_size: Vector2) -> Rect2:
 	var g := gear_rect(inset)
+	var pos := Vector2(g.position.x, g.end.y + POPUP_GAP)
+	if pos.y + panel_size.y > vp.y - inset.w:
+		pos = Vector2(g.end.x + POPUP_GAP, g.position.y)
 	return Rect2(
-		Vector2(clampf(g.position.x, 0.0, maxf(vp.x - panel_size.x, 0.0)),
-			clampf(g.end.y + POPUP_GAP, 0.0, maxf(vp.y - panel_size.y, 0.0))),
+		Vector2(clampf(pos.x, 0.0, maxf(vp.x - panel_size.x, 0.0)),
+			clampf(pos.y, 0.0, maxf(vp.y - panel_size.y, 0.0))),
 		panel_size)
-
-
-## Insets (left, top, right, bottom) in viewport pixels from the display's
-## safe area (notch, status bar, rounded corners). Falls back to zero when the
-## platform reports nothing usable (Web usually returns an empty/zero rect).
-func _safe_inset(vp: Vector2) -> Vector4:
-	var safe := Rect2(DisplayServer.get_display_safe_area())
-	var win := Vector2(DisplayServer.window_get_size())
-	if safe.size.x <= 0.0 or safe.size.y <= 0.0 or win.x <= 0.0 or win.y <= 0.0:
-		return Vector4.ZERO
-	var s := Vector2(vp.x / win.x, vp.y / win.y)
-	var l := maxf(safe.position.x, 0.0) * s.x
-	var t := maxf(safe.position.y, 0.0) * s.y
-	var r := maxf(win.x - safe.end.x, 0.0) * s.x
-	var b := maxf(win.y - safe.end.y, 0.0) * s.y
-	if l + r >= vp.x * 0.5 or t + b >= vp.y * 0.5:
-		return Vector4.ZERO  # Implausible rect: ignore it.
-	return Vector4(l, t, r, b)
 
 
 func _draw_gear() -> void:

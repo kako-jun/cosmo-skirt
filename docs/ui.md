@@ -4,7 +4,7 @@
 
 The HUD, the gear and the settings popup are laid out in "UI units". `main.gd` sets the window's content scale factor to `devicePixelRatio`, so normally one unit is one CSS pixel on the web, but never more than `short side / 360` (`UI_MIN_SHORT`): the HUD blocks need a short side of at least 360 units, so on a screen whose short side is under 360 CSS px one unit is slightly under one CSS px. A dpr-1 desktop stays at 1.0; a dpr-3 phone gets about 3, so text and the gear are readable and touch targets are 44+ CSS px. It is re-applied on resize and once after the first frame (the web canvas size is not final in `_ready`). On a short landscape screen (height under 480 units) the HUD goes compact (smaller minimap). It is independent of the 3D render scale (`SCALE_3D`, [performance.md](performance.md)).
 
-Because input positions and deltas arrive in UI units, the look / move / swipe maths in `player.gd` multiplies by `_ui_px()` to keep touch and mouse-look feel in physical pixels, and `settings_ui.gd` converts back to window pixels when it replays a claimed touch as a mouse click. The bottom-right cheat-sheet is icons plus short words and follows the last input kind ([hud.md](hud.md)).
+Because input positions and deltas arrive in UI units, the look / move / swipe maths in `player.gd` multiplies by `_ui_px()` to keep touch and mouse-look feel in physical pixels, and `settings_ui.gd` converts back to window pixels when it replays a claimed touch as a mouse click. The cheat-sheet (above the empty 64-unit bottom band reserved for hand-tool icons, [hud-view.md](hud-view.md)) is icons plus short words and follows the last input kind ([hud.md](hud.md)).
 
 ## Settings (gear icon, top-left)
 
