@@ -14,7 +14,7 @@ const FONT_PX := 15
 const CAP_H := 22.0
 const ROW_H := 28.0
 const ICON_GAP := 5.0
-const ITEM_GAP := 14.0
+const ITEM_GAP := 11.0
 const MARGIN := 16.0
 const BAND_GAP := 6.0  # Between the sheet and the bottom band.
 const INK := Color(0.93, 0.95, 1.0, 0.95)
@@ -22,9 +22,9 @@ const SHADE := Color(0.0, 0.0, 0.04, 0.7)
 
 ## icon = "cap:<text>" | "mouse" | "touch_move" | "touch_look" | "touch_tool" | "touch_hold".
 const ITEMS_KEYS := [
-	["cap:WASD", "移動"], ["mouse", "視点"], ["cap:Space", "上"], ["cap:C", "下"],
+	["cap:WASD", "移動"], ["mouse", "向き"], ["cap:Space", "上昇"], ["cap:C", "下降"],
 	["cap:Shift", "走"], ["cap:Q", "シフト"], ["cap:E", "コケ"],
-	["cap:F", "芋"], ["cap:G", "星"], ["cap:V", "人称"], ["cap:Z R", "持替"],
+	["cap:F", "芋"], ["cap:G", "星"], ["cap:V", "視点切替"], ["cap:Z R", "持替"],
 ]
 ## Shown only while the mouse is captured (the gear cannot be reached then).
 const ITEM_ESC := ["cap:Esc", "解除"]
@@ -111,7 +111,7 @@ func _items() -> Array:
 
 func _icon_w(icon: String, font: Font) -> float:
 	if icon.begins_with("cap:"):
-		return font.get_string_size(icon.substr(4), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14.0
+		return font.get_string_size(icon.substr(4), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
 	if icon.begins_with("touch_"):
 		return 30.0
 	return 16.0
