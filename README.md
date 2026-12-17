@@ -6,7 +6,7 @@ Today it is a playable single-player prototype: you are a chibi mascot in a kimo
 
 ## Play
 
-Click the game view to capture the mouse (Esc releases it). WASD moves, mouse looks, Space / C rise and sink in zero-G, Shift dashes, Q shifts to the aim point, V toggles TPS/FPS, X changes the face, E / F / G run the ecosystem (moss, potatoes, burn gas to move the rock). On touch: left-half drag moves, right-half drag looks. The in-game cheat-sheet (bottom, above the reserved band) and the full input table are in [docs/hud.md](docs/hud.md).
+Click the game view to capture the mouse (Esc releases it). WASD moves, mouse looks, Space / C rise and sink in zero-G, Shift dashes, Q shifts to the aim point, V toggles TPS/FPS, X changes the face, E / F / G run the ecosystem (moss, potatoes, burn gas to move the rock). On touch: left-half drag moves, right-half drag looks. The in-game cheat-sheet (bottom, above the hand-tool band) and the full input table are in [docs/hud.md](docs/hud.md).
 
 ## Develop
 

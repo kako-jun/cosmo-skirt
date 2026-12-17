@@ -3,13 +3,13 @@ extends CanvasLayer
 ## layout roles never change between landscape and portrait:
 ##   top edge    = horizontal direction tape (inner / outer / along-hem)
 ##   right edge  = vertical direction tape, centred, below the minimap and
-##                 above the reserved bottom band
+##                 above the hand-tool band
 ##   top-left    = settings gear; under it the air / gas meter bars and
 ##                 the status text (mode, message; no always-on title,
 ##                 Issue #52)
 ##   top-right   = minimap (inner side up)
-##   bottom      = a reserved empty band (HudView.HAND_BAND_H) with the
-##                 operation cheat-sheet standing on it
+##   bottom      = a band (HudView.HAND_BAND_H) holding the two hand-tool
+##                 icons (hand_tool_ui.gd), the operation cheat-sheet standing on it
 ## The tapes / minimap / meter bars are custom-drawn by hud_view.gd and
 ## refreshed at 10 Hz; the text labels live here. Every control ignores
 ## the mouse, so the HUD can never eat game input.

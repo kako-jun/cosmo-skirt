@@ -15,6 +15,9 @@ const UchumushiScript := preload("res://uchumushi.gd")
 const SkyShader := preload("res://sky.gdshader")
 const Settings := preload("res://settings.gd")
 const SettingsUiScript := preload("res://settings_ui.gd")
+const HandToolUiScript := preload("res://hand_tool_ui.gd")
+const HandTools := preload("res://hand_tools.gd")
+const SfTool := preload("res://sf_tool.gd")
 
 ## One configuration, fastest possible, on every device (Issue #30): the 3D
 ## view renders at 0.6x resolution (the HUD / UI stay native), and the sky's
@@ -39,6 +42,7 @@ var _asteroid: Node3D
 var _player: CharacterBody3D
 var _hud: CanvasLayer
 var _uchumushi: Node3D
+var _hand_ui: CanvasLayer
 
 
 func _ready() -> void:
@@ -70,6 +74,11 @@ func _ready() -> void:
 	_hud = HudScript.new()
 	add_child(_hud)
 	_hud.call("bind", _player, _asteroid)
+
+	# Hand-tool icons + ring command (Issue #9).
+	_hand_ui = HandToolUiScript.new()
+	add_child(_hand_ui)
+	_hand_ui.connect("tool_changed", _on_tool_changed)
 
 	# Settings gear + popup (above the HUD; owns input while open).
 	add_child(SettingsUiScript.new())
@@ -133,11 +142,19 @@ func _process(_delta: float) -> void:
 	_hud.call("set_mode", mode)
 
 
-## Tool stub (Issue #1): the two-finger swipe fired a hand's tool.
-## Real tools arrive with Issue #9; for now just report it.
+## A hand's tool was used (two-finger swipe, Issue #1). The tools have no
+## function yet; just report which one.
 func _on_tool_used(hand: String) -> void:
-	var label := "右手" if hand == "right" else "左手"
-	_hud.call("set_status", label + "の道具を使った（仮）。中身は未実装（Issue #9）")
+	_hud.call("set_status", _hand_label(hand) + "の" + SfTool.tool_name(HandTools.tool_of(hand)) + "を使った（仮）。")
+
+
+## The ring command changed what a hand holds (Issue #9).
+func _on_tool_changed(hand: String, idx: int) -> void:
+	_hud.call("set_status", _hand_label(hand) + "を" + SfTool.tool_name(idx) + "に持ち替えた。")
+
+
+func _hand_label(hand: String) -> String:
+	return "右手" if hand == "right" else "左手"
 
 
 func _unhandled_input(event: InputEvent) -> void:

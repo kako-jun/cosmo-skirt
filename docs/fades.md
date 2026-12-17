@@ -2,7 +2,7 @@
 
 Design rule: nothing in the game appears, vanishes or switches abruptly. Everything either eases in and out, crossfades, or switches behind a short dip-to-dark. Constants are named at the top of each file.
 
-## Inventory (14 items)
+## Inventory (15 items)
 
 | # | What | Before | Now | Where / constants |
 |---|---|---|---|---|
@@ -20,6 +20,7 @@ Design rule: nothing in the game appears, vanishes or switches abruptly. Everyth
 | 12 | Shooting stars | ~1 s flights every 6.5-9.5 s | 3-4 s flights every 17-25 s, squared fade envelope | `sky.gdshader` (`MET0_*`, meteor slots) |
 | 13 | Giant comet | 13 s every 47 s | 26 s every 100 s | `COMET_DUR`, `COMET_PERIOD` |
 | 14 | Sound | n/a | the game has no sound, so nothing to fade | |
+| 15 | Hand-tool ring and icon change (Issue #9) | n/a | the ring fades in and out over 0.1 s; a changed icon dims out over 0.1 s, then the new one fades in over 0.1 s | `hand_tool_ui.gd`: `RING_FADE`, `SLOT_FADE` |
 
 Input during a dip: one V/X/Q pressed while a dip runs is queued (the latest wins) and runs right after it; it is not dropped. Headless harnesses can set `player.instant_transitions = true` to make the V/X dips run their switch immediately (it does not affect the shift, which is already instant).
 
