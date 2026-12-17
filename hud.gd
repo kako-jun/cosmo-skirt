@@ -46,10 +46,10 @@ func _ready() -> void:
 
 	_mode_label = _make_label(root, 17)
 	_mode_label.custom_minimum_size = Vector2(250, 0)
-	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mode_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_status_label = _make_label(root, 17)
 	_status_label.custom_minimum_size = Vector2(250, 0)
-	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	# The status block's height is capped structurally: at most 2 lines.
 	_status_label.max_lines_visible = 2
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
