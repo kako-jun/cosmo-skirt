@@ -7,9 +7,9 @@ extends Node3D
 ## centred on the player — near-to-mid range, slow drift, gentle
 ## fade-in/out blinking via the lifetime colour ramp, cyan to blue-green
 ## to sit inside the world's cosmic blue. Two billboard draw passes
+## (wide soft halo + small bright core), additive, no depth write:
 ## 70 particles, 2 draw calls — negligible against the 60 fps budget.
-## Density knob and spawn notes: see README ("宇虫").
-## preprocess = LIFETIME) at any value, so a low count never pulses.
+## Density knob (COUNT) and spawn notes: see README ("宇虫").
 
 const COUNT := 70
 const RADIUS := 9.0        # Cloud radius around the player (m).
