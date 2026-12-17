@@ -19,7 +19,7 @@ const COMET_LEN := 1.7
 const MET0_S := Vector3(0.30, 0.62, -0.72)
 const MET0_V := Vector3(-0.85, -0.35, 0.15)
 const MET0_LEN := 0.55
-const MET0_DUR := 1.15
+const MET0_DUR := 3.6
 
 var _main: Node
 var _player: CharacterBody3D

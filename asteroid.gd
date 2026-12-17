@@ -613,6 +613,7 @@ func _build_greenery() -> void:
 		patch.transform = Transform3D(
 			Basis(b.x, b.y * 0.30, b.z), n * (surface_height(n) - 0.10))
 		patch.visible = false
+		patch.set_meta("full_basis", patch.transform.basis)
 		add_child(patch)
 		_moss_patches.append(patch)
 
@@ -627,6 +628,7 @@ func _build_greenery() -> void:
 	var pn := POTATO_DIR.normalized()
 	mound.transform = Transform3D(_basis_from_up(pn), pn * (surface_height(pn) - 0.03))
 	mound.visible = false
+	mound.set_meta("full_basis", mound.transform.basis)
 	add_child(mound)
 	_potato_patch = mound
 
@@ -648,7 +650,28 @@ func _build_greenery() -> void:
 		mound.add_child(q)
 
 
+## Issue #50: seeded moss / planted potatoes grow in over GROW_SECONDS
+## (eased scale from the surface) instead of popping into existence.
+const GROW_SECONDS := 5.0
+var _moss_grow := -1.0    # Seconds since seeding; -1 = not started.
+var _potato_grow := -1.0
+
+
+func _grow_in(node: Node3D, t: float) -> void:
+	var k := smoothstep(0.0, 1.0, clampf(t / GROW_SECONDS, 0.0, 1.0))
+	node.visible = k > 0.001
+	var full: Basis = node.get_meta("full_basis")
+	node.transform.basis = full.scaled(Vector3.ONE * maxf(k, 0.001))
+
+
 func _physics_process(delta: float) -> void:
+	if _moss_grow >= 0.0 and _moss_grow < GROW_SECONDS + 0.1:
+		_moss_grow += delta
+		for patch in _moss_patches:
+			_grow_in(patch, _moss_grow)
+	if _potato_grow >= 0.0 and _potato_grow < GROW_SECONDS + 0.1:
+		_potato_grow += delta
+		_grow_in(_potato_patch, _potato_grow)
 	# Ecosystem: moss makes air; potatoes make gas once there is air.
 	if moss_seeded and air < MAX_STAT:
 		air = minf(MAX_STAT, air + 2.0 * delta)
@@ -668,8 +691,7 @@ func seed_moss() -> String:
 	if moss_seeded:
 		return "コケはもう送り込み済みだ。空気が増えるのを待とう。"
 	moss_seeded = true
-	for patch in _moss_patches:
-		patch.visible = true
+	_moss_grow = 0.0  # _physics_process grows the patches in.
 	return "コケを送り込んだ。岩が空気を作り始める…"
 
 
@@ -680,7 +702,7 @@ func plant_potato() -> String:
 	if air < AIR_FOR_POTATO:
 		return "空気が足りない（%.0f / %.0f）。先にコケで空気を増やそう。" % [air, AIR_FOR_POTATO]
 	potato_planted = true
-	_potato_patch.visible = true
+	_potato_grow = 0.0
 	return "芋を植えた。芋畑がガスを作り始める…"
 
 

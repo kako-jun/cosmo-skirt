@@ -30,28 +30,67 @@ const ITEMS_TOUCH := [
 	["touch_move", "移動"], ["touch_look", "視点"], ["touch_tool", "道具"],
 ]
 
+const FADE := 0.2  # Same crossfade time as the other HUD text (Issue #50).
+
+## Requested state. The drawn state (`_shown_*`) follows it through a short
+## fade out / swap / fade in, so the sheet never pops.
 var touch := false:
 	set(v):
 		if touch != v:
 			touch = v
-			queue_redraw()
-
+			_request_swap()
 
 ## True while the pointer is locked to the game; layout checks force it on.
-var esc := false
+var esc := false:
+	set(v):
+		if esc != v:
+			esc = v
+			_request_swap()
+
+var _shown_touch := false
+var _shown_esc := false
+var _tween: Tween
+
+
+func _ready() -> void:
+	_shown_touch = touch
+	_shown_esc = esc
+
+
+func _request_swap() -> void:
+	if not is_inside_tree() or not visible:
+		_shown_touch = touch
+		_shown_esc = esc
+		return
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_tween = create_tween()
+	_tween.tween_property(self, "modulate:a", 0.0, FADE * 0.5)
+	_tween.tween_callback(_apply_shown)
+	_tween.tween_property(self, "modulate:a", 1.0, FADE * 0.5)
+
+
+func _apply_shown() -> void:
+	_shown_touch = touch
+	_shown_esc = esc
+	queue_redraw()
 
 
 func _process(_delta: float) -> void:
 	var cap := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if cap != esc:
 		esc = cap
-		queue_redraw()
+
+
+var _use_requested := false
 
 
 func _items() -> Array:
-	if touch:
+	var t := touch if _use_requested else _shown_touch
+	var e := esc if _use_requested else _shown_esc
+	if t:
 		return ITEMS_TOUCH
-	return ITEMS_KEYS + [ITEM_ESC] if esc else ITEMS_KEYS
+	return ITEMS_KEYS + [ITEM_ESC] if e else ITEMS_KEYS
 
 
 func _icon_w(icon: String, font: Font) -> float:
@@ -106,6 +145,7 @@ func _avail(vp: Vector2, map: Rect2) -> Vector2:
 
 ## Bounding rect of the sheet for a viewport; `map` is the minimap rect.
 func layout(vp: Vector2, map: Rect2) -> Rect2:
+	_use_requested = true
 	var font := get_theme_default_font()
 	var lr := _avail(vp, map)
 	var rows := _rows(maxf(lr.y - lr.x, 120.0), font)
@@ -113,6 +153,7 @@ func layout(vp: Vector2, map: Rect2) -> Rect2:
 	for r in rows:
 		widest = maxf(widest, _row_w(r, font))
 	var h := ROW_H * rows.size()
+	_use_requested = false
 	return Rect2(lr.y - widest, vp.y - BOTTOM - h, widest, h)
 
 

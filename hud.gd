@@ -149,9 +149,33 @@ func set_stats(air: float, gas: float) -> void:
 	_view.set("gas", gas)
 
 
+const TEXT_FADE := 0.2  # Issue #50: text changes crossfade, never pop.
+var _text_tweens: Dictionary = {}
+
+
+## Fade the label out, swap its text, fade back in. Repeated calls with
+## the same text do nothing; a newer text replaces a pending one.
+func _swap_text(label: Label, text: String) -> void:
+	var pending: Variant = _text_tweens.get(label)
+	if pending != null and (pending as Dictionary)["text"] == text:
+		return
+	if pending == null and label.text == text:
+		return
+	if pending != null:
+		(pending as Dictionary)["text"] = text  # The running tween will use it.
+		return
+	var st := {"text": text}
+	_text_tweens[label] = st
+	var tw := create_tween()
+	tw.tween_property(label, "modulate:a", 0.0, TEXT_FADE * 0.5)
+	tw.tween_callback(func() -> void: label.text = st["text"])
+	tw.tween_property(label, "modulate:a", 1.0, TEXT_FADE * 0.5)
+	tw.tween_callback(func() -> void: _text_tweens.erase(label))
+
+
 func set_mode(text: String) -> void:
-	_mode_label.text = text
+	_swap_text(_mode_label, text)
 
 
 func set_status(text: String) -> void:
-	_status_label.text = text
+	_swap_text(_status_label, text)
