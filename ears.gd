@@ -14,7 +14,10 @@ const EAR_POS_DEG := 42.0       # Angle of the ear root from straight up, toward
 const EAR_BACK_DEG := 12.0      # Root shifted toward the back of the head.
 const EAR_TILT_DEG := 14.0      # Extra outward lean of the ear axis.
 const EAR_SINK := 0.025         # Root sunk into the shell so there is no gap.
-const EAR_RIM_SINK := 0.004     # The base ring's every vertex ends this far INSIDE the helmet sphere (Issue #56).
+# The helmet is a low-poly SphereMesh(18 segments, 9 rings): its drawn faces lie up to
+# ~4.6 mm INSIDE the ideal sphere. The base ring must end inside the DRAWN surface, so
+# the sink is that 4.6 mm plus margin (Issue #56).
+const EAR_RIM_SINK := 0.010
 const SEGS := 8
 const COLOR := Color(0.97, 0.97, 0.98)
 const RIM := Color(0.8, 0.9, 1.0)
@@ -82,6 +85,8 @@ static func _sink_into_sphere(p: Vector3, axis: Vector3) -> Vector3:
 	if q.length() <= rm:
 		return p
 	var qa := q.dot(axis)
+	# disc < 0 means the axis line never reaches the (smaller) sphere; clamp to 0 so we
+	# slide to the closest approach instead of producing NaN.
 	var disc := qa * qa - q.length_squared() + rm * rm
 	var t := qa - sqrt(maxf(disc, 0.0))
 	return p - axis * t
