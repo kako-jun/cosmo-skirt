@@ -64,10 +64,17 @@ static func _look(t: bool, e: bool) -> int:
 
 func _request_swap() -> void:
 	var same := _look(touch, esc) == _look(_shown_touch, _shown_esc)
-	if not is_inside_tree() or not is_visible_in_tree() \
-			or (same and (_tween == null or not _tween.is_running())):
+	var running := _tween != null and _tween.is_running()
+	if not is_visible_in_tree() or (same and not running):
 		_shown_touch = touch
 		_shown_esc = esc
+		return
+	if same:
+		# The request went back to what is on screen mid-fade: just fade
+		# back in from the current alpha, no extra blink.
+		_tween.kill()
+		_tween = create_tween()
+		_tween.tween_property(self, "modulate:a", 1.0, FADE * 0.5)
 		return
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
