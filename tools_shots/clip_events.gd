@@ -53,4 +53,40 @@ func _ready() -> void:
 		print("WALL r=%.1f eye-cam=%.2f behind-collider=%s wall-from-eye=%s" % [(p.global_position - a.global_position).length(), eye.distance_to(cam.global_position), not h.is_empty(), "%.2f" % eye.distance_to(h["position"]) if not h.is_empty() else "-"])
 		await _snap("win%d" % n)
 		n += 1
+	await _gin_cases(p, a)
 	get_tree().quit()
+
+
+## Hand-over cases: print the camera's largest single-frame move (m) over 45 frames after
+## entering gravity (the avatar itself moves <= 0.25 m/frame). A jump of metres = a bug.
+func _gin_cases(p: CharacterBody3D, a: Node3D) -> void:
+	var cam: Camera3D = p.get("_cam")
+	var d := Vector3(-0.3, 0.9, 0.3).normalized()
+	for case_name in ["plain", "after-shift", "from-fps"]:
+		p.global_position = a.global_position + d * 12.0
+		p.velocity = Vector3.ZERO
+		p.set("_facet_active", false)
+		p.set("_pitch", 0.4)
+		for k in 20:
+			await get_tree().physics_frame
+		if case_name == "from-fps":
+			p.set("_fps", true)
+			for k in 4:
+				await get_tree().physics_frame
+		# Teleport next to the rock (as a shift does) and enter gravity at once.
+		p.global_position = a.global_position + d * 7.4
+		p.velocity = Vector3.ZERO
+		if case_name != "plain":
+			p.set("_cam_ready", false)
+		p.call("_enter_facet")
+		if case_name == "from-fps":
+			p.set("_fps", false)
+		var prev := cam.global_position
+		var mx := 0.0
+		var skip := 0 if case_name == "plain" else 2  # the cut itself is intended
+		for k in 45:
+			await get_tree().physics_frame
+			if k >= skip:
+				mx = maxf(mx, cam.global_position.distance_to(prev))
+			prev = cam.global_position
+		print("GIN %-11s max camera step per frame=%.3f m" % [case_name, mx])

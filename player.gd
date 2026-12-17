@@ -29,11 +29,12 @@ extends CharacterBody3D
 
 # TPS camera (Issue #34). All camera feel lives in these constants.
 const CAM_ARM := 3.4           # m: arm length (never shortened).
-const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 2.5x this).
+const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 3x this).
 const CAM_STOP_TIME := 0.06    # s: follow stiffness once the target stops (quick, no long tail).
 const CAM_CLEARANCE := 0.5     # m: min height above the collision shell (final position).
 const CAM_MIN_DIST := 3.0      # m: min distance to the avatar eye (final position). The last pass is the clearance pass, so the distance can sag a little below this (see README, Camera).
 const CAM_GIN_TIME := 0.25     # s: hand-over of the camera target when gravity takes over.
+const CAM_CORR_TIME := 0.04    # s: low-pass on the final constraint correction (no one-frame shove).
 const CAM_SOFT := 0.15         # rad: soft width of the orbit-elevation floor.
 const CAM_SOFT_POS := 0.15     # m: soft width of the final-position guarantees.
 const SPEED_DRIFT := 6.0
@@ -222,6 +223,9 @@ var _grav_strength := 0.0
 var _cam_pos := Vector3.ZERO
 var _cam_ready := false
 var _cam_gin_t := 99.0          # s since entering the ground facet (eases the target hand-over).
+var _cam_gin_started := false
+var _cam_corr := Vector3.ZERO      # Low-passed final-constraint correction.
+var _cam_ready_prev := false
 var _cam_gin_from := Vector3.ZERO  # Old target at entry, then the offset being blended out.
 
 
@@ -1992,6 +1996,7 @@ func _enter_facet() -> void:
 	_derive_yaw_pitch(-_view_basis.z)
 	_facet_active = true
 	_cam_gin_t = 0.0
+	_cam_gin_started = false
 	_cam_gin_from = _cam_want_prev
 	_facet_rebasing = false
 
@@ -2113,6 +2118,8 @@ func _execute_shift() -> void:
 	asteroid.set("gas", float(asteroid.get("gas")) - SHIFT_GAS_COST)
 	global_position = target
 	velocity = Vector3.ZERO
+	_cam_gin_t = 99.0
+	_cam_ready_prev = false
 	_cam_ready = false  # A shift is a teleport: the camera cuts with it instead of chasing 12 m.
 	_dash_time = 0.0  # A shift must not resume a pre-shift ground dash.
 	_dash_dir = Vector3.ZERO
@@ -2427,27 +2434,30 @@ func _update_camera(delta: float) -> void:
 	if _fps:
 		_cam.global_transform = Transform3D(_view_basis, eye)
 		_cam_ready = false
+		_cam_ready_prev = false
+		_cam_gin_t = 99.0
 	else:
 		var fwd := -_view_basis.z
 		var want := eye - fwd * CAM_ARM + _smooth_up * 0.3
 		if in_gravity and _facet_active:
 			want = eye + _cam_orbit_offset(eye) + _smooth_up * 0.3
-		if _cam_gin_t < CAM_GIN_TIME:
-			# Entering gravity switches the target from the drift offset to
-			# the facet orbit; hand over smoothly instead of in one frame.
-			# Blend the OFFSET (old target - new target at entry) to zero, so
-			# the target keeps moving with the avatar during the hand-over.
-			if _cam_gin_t == 0.0:
-				_cam_gin_from = _cam_gin_from - want
-			_cam_gin_t += delta
-			want += _cam_gin_from * (1.0 - smoothstep(0.0, CAM_GIN_TIME, _cam_gin_t))
 		if not _cam_ready:
-			_cam_gin_t = 99.0
+			_cam_gin_t = 99.0  # A camera cut also cancels any pending hand-over.
 			_cam_pos = want
 			_cam_vel = Vector3.ZERO
 			_cam_want_prev = want
 			_cam_ready = true
 		else:
+			# Entering gravity switches the target from the drift offset to
+			# the facet orbit; hand over smoothly instead of in one frame.
+			# Blend the OFFSET (old target - new target at entry) to zero, so
+			# the target keeps moving with the avatar during the hand-over.
+			if _cam_gin_t < CAM_GIN_TIME:
+				if not _cam_gin_started:
+					_cam_gin_from = _cam_gin_from - want
+					_cam_gin_started = true
+				_cam_gin_t += delta
+				want += _cam_gin_from * (1.0 - smoothstep(0.0, CAM_GIN_TIME, _cam_gin_t))
 			# Lazy start, brisk stop: the spring is soft while the target
 			# moves and stiffens as the target's own speed dies away.
 			var vt := (want - _cam_want_prev).length() / maxf(delta, 0.0001)
@@ -2473,6 +2483,15 @@ func _update_camera(delta: float) -> void:
 				_cam_vel = Vector3.ZERO
 		_cam_want_prev = want
 		var cpos := _cam_constrain(_cam_pos, eye)
+		# Low-pass the constraint's correction (cpos - spring state) so a camera
+		# falling onto the shell is pushed out over ~CAM_CORR_TIME, not in one frame.
+		var corr := cpos - _cam_pos
+		if _cam_ready_prev:
+			_cam_corr += (corr - _cam_corr) * (1.0 - exp(-delta / CAM_CORR_TIME))
+		else:
+			_cam_corr = corr
+		_cam_ready_prev = true
+		cpos = _cam_pos + _cam_corr
 		_cam_final_pos = cpos
 		_cam_eye_last = eye
 		_cam.global_transform = Transform3D(_view_basis, cpos)

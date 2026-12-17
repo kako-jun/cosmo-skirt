@@ -2,7 +2,8 @@ extends Node
 ## Issue #34: TPS camera acceptance test (headless, real input).
 ##   CLIP_TICKS=60 godot --headless --path . res://tools_shots/clip_camtrack.tscn
 ## Env: CLIP_TICKS = physics rate (60/30/10); CLIP_CSV=path writes the start/stop time series;
-##      CLIP_HARDSTOP=1 makes the avatar halt in one frame at release (worst-case stop tail);
+##      CLIP_HARDSTOP=1 makes the avatar halt in one frame at release (walking speed);
+##      CLIP_HARDSTOP=dash does the same after a dash (peak speed is printed);
 ##      CLIP_ONLY_START=1 stops after the start/stop test; CLIP_ONLY_GIN=1 runs only the
 ##      gravity in/out scenarios.
 ## Prints CAMS (start/stop response) and CAMT lines per scenario: min clearance above the
@@ -124,7 +125,11 @@ func _run() -> void:
 	var dir := Vector3.ZERO
 	var stopped := false
 	var ptrace := []
+	var dashed := false
 	for k in int(3.5 * _tick):
+		if OS.get_environment("CLIP_HARDSTOP") == "dash" and not stopped and not dashed and t >= 1.0:
+			dashed = true
+			_p.call("perform_dash")
 		if not stopped and t >= 1.5:
 			_p.call("set_input_override", Vector3.ZERO, false)
 			stopped = true
@@ -148,28 +153,34 @@ func _run() -> void:
 			over = maxf(over, ((_p.get("_cam_pos") as Vector3) - want).dot(dir))
 			if astop < 0.0 and ps < 0.05:
 				astop = t
-			ptrace.append([t, pp, err])
+			ptrace.append([t, pp, err, (_p.get("_cam_pos") as Vector3), want])
 		if csv != null:
 			csv.store_line("%.3f,%.3f,%.3f,%.4f" % [t, ps, cs, err])
 		prev_c = c
 		prev_p = pp
 	_p.call("set_input_override", Vector3.ZERO, false)
-	# Stop tail, measured from the moment the AVATAR is within 1 cm of where it finally rests
-	# (t_av), to the moment the camera spring state is within 1 cm of the target (t_cam).
-	# err = |_cam_pos - target(want)|; err_rel = max error from release on, e_av = error at t_av.
+	# Stop tail. Measured quantity: the camera's spring state (_cam_pos, before the final
+	# constraint) against its target (want, from the avatar position). All times are seconds
+	# after the key release.
+	#   t_av   avatar within 1 cm of its final rest position
+	#   t_tgt  |_cam_pos - want| < 1 cm
+	#   t_rest |_cam_pos - final want| < 1 cm (the camera has reached where it finally rests)
+	#   lag    t_tgt - t_av, signed (negative = camera caught up before the avatar stopped)
 	var pf: Vector3 = ptrace[ptrace.size() - 1][1]
+	var wf: Vector3 = ptrace[ptrace.size() - 1][4]
 	var t_av := -1.0
-	var t_cam := -1.0
+	var t_tgt := -1.0
+	var t_rest := -1.0
 	var e_av := 0.0
-	var e_max := 0.0
 	for r in ptrace:
-		e_max = maxf(e_max, r[2])
 		if t_av < 0.0 and (r[1] as Vector3).distance_to(pf) < 0.01:
 			t_av = r[0]
 			e_av = r[2]
-		if t_cam < 0.0 and r[2] < 0.01:
-			t_cam = r[0]
-	print("CAMSTOP ticks=%d release=%.2f avatar_within_1cm_of_rest=%.2fs(after release) camera_within_1cm_of_target=%.2fs(after release) lag_after_avatar_rest=%.2fs err_at_avatar_rest=%.3fm max_err=%.2fm" % [_tick, 0.0, t_av - stop_t, t_cam - stop_t, maxf(t_cam - t_av, 0.0), e_av, e_max])
+		if t_tgt < 0.0 and r[2] < 0.01:
+			t_tgt = r[0]
+		if t_rest < 0.0 and (r[3] as Vector3).distance_to(wf) < 0.01:
+			t_rest = r[0]
+	print("CAMSTOP ticks=%d mode=%s peak_speed=%.1f t_av=%.2f t_tgt=%.2f t_rest=%.2f lag=%.2f err_at_av_rest=%.3f" % [_tick, OS.get_environment("CLIP_HARDSTOP") if OS.get_environment("CLIP_HARDSTOP") != "" else "release", vmax, t_av - stop_t, t_tgt - stop_t, t_rest - stop_t, t_tgt - t_av, e_av])
 	print("CAMS ticks=%d avatar top speed=%.1f  camera reaches 90%% of speed at t=%.2fs  after stop: avatar speed < 0.05 m/s %.2fs after release;  overshoot=%.3fm" % [_tick, vmax, t90, astop - stop_t, over])
 	if OS.get_environment("CLIP_ONLY_START") != "":
 		return
