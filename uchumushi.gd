@@ -5,7 +5,8 @@ extends Node3D
 ## the rocks, so the in-between areas never feel empty. Real-space
 ## particles (not sky shader): a GPUParticles3D cloud that main.gd keeps
 ## centred on the player — near-to-mid range, slow drift, gentle
-## fade-in/out blinking via the lifetime colour ramp, cyan to blue-green
+## very slow eased fade-in/out via the lifetime colour ramp (each mote takes
+## tens of seconds to appear and to vanish; Issue #50), cyan to blue-green
 ## to sit inside the world's cosmic blue. Two billboard draw passes
 ## (wide soft halo + small bright core), additive, no depth write:
 ## 70 particles, 2 draw calls — negligible against the 60 fps budget.
@@ -13,10 +14,18 @@ extends Node3D
 
 const COUNT := 70
 const RADIUS := 9.0        # Cloud radius around the player (m).
-const LIFETIME := 7.0      # Also the blink cycle length (s).
+const LIFETIME := 45.0     # One mote's whole life = appear, breathe, vanish (s). Was 7.0 until Issue #50.
+const FADE_FRAC := 0.35    # Share of the life spent easing in (and again easing out).
+const PEAK_ALPHA := 0.95   # Brightest point of the ramp.
+const BREATH_LOW := 0.6    # Mid-life dip, as a fraction of PEAK_ALPHA (1.0 = no breathing).
+const RAMP_STOPS := 48     # Gradient stops sampled from the ease curve (smooth, no kinks).
+const BURST_LIFETIME := 4.0       # Shift burst: whole life (s).
+const BURST_FADE_IN := 0.30       # Share of the burst life spent easing in.
+const BURST_PEAK_ALPHA := 0.9
 
 var motes: GPUParticles3D
 var _burst: GPUParticles3D
+var _burst_free_at_msec := 0
 
 
 func _ready() -> void:
@@ -34,10 +43,53 @@ func _ready() -> void:
 func react_shift(a: Vector3, b: Vector3) -> void:
 	if _burst == null:
 		return
+	# Never restart a burst that is still alive: that would cut its
+	# particles off at once. The next shift after it has faded re-fires.
+	if Time.get_ticks_msec() < _burst_free_at_msec:
+		return
+	_burst_free_at_msec = Time.get_ticks_msec() + int(BURST_LIFETIME * 1000.0)
 	_burst.global_position = (a + b) * 0.5
 	var pm := _burst.process_material as ParticleProcessMaterial
 	pm.emission_sphere_radius = clampf(a.distance_to(b) * 0.5, 1.0, 6.0)
 	_burst.restart()
+
+
+## Eased 0 -> peak -> (slow breath) -> peak -> 0 alpha curve, `u` in 0..1.
+## Exactly 0 at both ends so a mote is re-spawned only while invisible.
+static func mote_alpha(u: float) -> float:
+	u = clampf(u, 0.0, 1.0)
+	var f := FADE_FRAC
+	if u < f:
+		return PEAK_ALPHA * smoothstep(0.0, 1.0, u / f)
+	if u > 1.0 - f:
+		return PEAK_ALPHA * smoothstep(0.0, 1.0, (1.0 - u) / f)
+	# Middle band: one slow cosine dip and return.
+	var m := (u - f) / (1.0 - 2.0 * f)
+	var k := 0.5 - 0.5 * cos(m * TAU)
+	return PEAK_ALPHA * lerpf(1.0, BREATH_LOW, k)
+
+
+static func burst_alpha(u: float) -> float:
+	u = clampf(u, 0.0, 1.0)
+	if u < BURST_FADE_IN:
+		return BURST_PEAK_ALPHA * smoothstep(0.0, 1.0, u / BURST_FADE_IN)
+	return BURST_PEAK_ALPHA * smoothstep(0.0, 1.0, (1.0 - u) / (1.0 - BURST_FADE_IN))
+
+
+static func _ramp_from(fn: Callable) -> GradientTexture1D:
+	var offs := PackedFloat32Array()
+	var cols := PackedColorArray()
+	for i in RAMP_STOPS + 1:
+		var u := float(i) / float(RAMP_STOPS)
+		offs.append(u)
+		cols.append(Color(1, 1, 1, fn.call(u)))
+	var grad := Gradient.new()
+	grad.offsets = offs
+	grad.colors = cols
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = grad
+	ramp.width = 256
+	return ramp
 
 
 func _build_burst() -> GPUParticles3D:
@@ -46,21 +98,14 @@ func _build_burst() -> GPUParticles3D:
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	pm.emission_sphere_radius = 3.0  # Set per shift in react_shift().
 	pm.spread = 180.0
-	pm.initial_velocity_min = 0.8
-	pm.initial_velocity_max = 2.2
+	pm.initial_velocity_min = 0.4
+	pm.initial_velocity_max = 1.2
 	pm.gravity = Vector3.ZERO
-	pm.damping_min = 1.2
-	pm.damping_max = 1.8
+	pm.damping_min = 0.8
+	pm.damping_max = 1.2
 	pm.scale_min = 0.8
 	pm.scale_max = 1.6
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
-	grad.colors = PackedColorArray([
-		Color(1, 1, 1, 1.0), Color(1, 1, 1, 0.7), Color(1, 1, 1, 0.0)])
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = grad
-	ramp.width = 64
-	pm.color_ramp = ramp
+	pm.color_ramp = _ramp_from(burst_alpha)
 	pm.color = Color(0.55, 0.95, 1.0)
 
 	var mat := StandardMaterial3D.new()
@@ -78,9 +123,9 @@ func _build_burst() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.name = "UchumushiBurst"
 	p.amount = 48
-	p.lifetime = 0.7
+	p.lifetime = BURST_LIFETIME
 	p.one_shot = true
-	p.explosiveness = 0.9
+	p.explosiveness = 0.5
 	p.local_coords = false
 	p.top_level = true
 	p.process_material = pm
@@ -121,18 +166,10 @@ func _build_motes() -> GPUParticles3D:
 	# Cyan base with a hue wander toward blue-green (and a touch of blue).
 	pm.hue_variation_min = -0.05
 	pm.hue_variation_max = 0.09
-	# Blink: fade in, breathe once mid-life, fade out. Particles are
-	# spawned continuously with staggered phases, so the whole field
-	# shimmers gently instead of pulsing in unison.
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.22, 0.52, 0.78, 1.0])
-	grad.colors = PackedColorArray([
-		Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.95), Color(1, 1, 1, 0.5),
-		Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.0)])
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = grad
-	ramp.width = 128
-	pm.color_ramp = ramp
+	# Slow eased fade-in, one gentle breath mid-life, slow eased fade-out.
+	# Particles are spawned continuously with staggered phases, so the
+	# field never pulses in unison.
+	pm.color_ramp = _ramp_from(mote_alpha)
 	pm.color = Color(0.45, 0.92, 1.0)  # Cyan heart of the palette.
 
 	var halo_mat := StandardMaterial3D.new()

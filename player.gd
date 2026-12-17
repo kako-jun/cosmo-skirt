@@ -101,6 +101,24 @@ var _cam_eye_last := Vector3.ZERO  # Eye used for the latest camera update (harn
 var _ground_basis := Basis.IDENTITY  # Body/capsule basis on the true surface (Issue #34).
 
 var _shift_pending := false
+## Issue #50: no abrupt switches. View / face / shift changes happen
+## behind a short dip-to-dark crossfade. Headless harnesses may set this
+## to true to get the old immediate behaviour.
+var instant_transitions := false
+var _queued_action := Callable()  # One V/X/Q pressed during a dip: runs right after it.
+var _veil_tween: Tween
+const SHIFT_VEIL_ALPHA := 0.4   # Soft dimming that hides the shift cut (not a blackout).
+const SHIFT_VEIL_TIME := 0.15
+const DIP_OUT := 0.14   # Fade to dark (s).
+const DIP_HOLD := 0.06  # Time fully dark while the switch happens (s).
+const DIP_IN := 0.20    # Fade back (s).
+const DIP_COLOR := Color(0.01, 0.02, 0.06)
+const BLINK_FADE := 0.07  # Eyelid wash fade time (s).
+const STREAK_FADE_IN := 0.35
+const STREAK_LIFE := 1.4
+var _dip_rect: ColorRect
+var _dip_tween: Tween
+var _lid_a := 0.0
 var _dash_flash := 0.0  # Extra thruster glow right after a dash.
 var _dash_dir := Vector3.ZERO  # Sustained ground-dash direction.
 var _dash_time := 0.0          # Ground-dash seconds remaining.
@@ -272,6 +290,15 @@ func _ready() -> void:
 	_cam = Camera3D.new()
 	_cam.top_level = true
 	add_child(_cam)
+	var dip_layer := CanvasLayer.new()
+	dip_layer.layer = 3  # Over the world, under the HUD and settings.
+	add_child(dip_layer)
+	_dip_rect = ColorRect.new()
+	_dip_rect.color = DIP_COLOR
+	_dip_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dip_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dip_rect.modulate.a = 0.0
+	dip_layer.add_child(_dip_rect)
 
 	floor_snap_length = 0.4
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1284,8 +1311,64 @@ func set_face_variant(idx: int) -> void:
 func _set_eyes_closed(closed: bool) -> void:
 	if closed == _eyes_closed or _face_variants.is_empty():
 		return
-	_eyes_closed = closed
-	_lid.visible = closed
+	_eyes_closed = closed  # The lid wash fades toward it (see _update_lid).
+
+
+func _update_lid(delta: float) -> void:
+	_lid_a = move_toward(_lid_a, 1.0 if _eyes_closed else 0.0, delta / BLINK_FADE)
+	_lid.visible = _lid_a > 0.001
+	_lid_mat.albedo_color.a = _lid_a
+
+
+## Dip to dark, run `mid` while fully dark, fade back. Returns false (and
+## does nothing) if a dip is already running.
+func _dip(mid: Callable) -> bool:
+	if instant_transitions or _dip_rect == null:
+		mid.call()
+		return true
+	if _dip_tween != null and _dip_tween.is_running():
+		return false
+	if _veil_tween != null:
+		_veil_tween.kill()
+	_dip_tween = create_tween()
+	_dip_tween.tween_property(_dip_rect, "modulate:a", 1.0, DIP_OUT) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_dip_tween.tween_callback(mid)
+	_dip_tween.tween_interval(DIP_HOLD)
+	_dip_tween.tween_property(_dip_rect, "modulate:a", 0.0, DIP_IN) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	return true
+
+
+## Run `mid` behind a dip now, or (if one is running) remember it as the
+## single pending action, replacing any older one, and run it afterwards.
+func _dip_or_queue(mid: Callable) -> void:
+	if not _dip(mid):
+		_queued_action = mid
+
+
+## The shift itself is instant (move, ray, gas); only this soft, brief dimming
+## masks the camera cut. Skipped while a view/face dip already covers the screen.
+func _shift_veil() -> void:
+	if instant_transitions or _dip_rect == null or _dip_busy():
+		return
+	if _veil_tween != null:
+		_veil_tween.kill()
+	_dip_rect.modulate.a = SHIFT_VEIL_ALPHA
+	_veil_tween = create_tween()
+	_veil_tween.tween_property(_dip_rect, "modulate:a", 0.0, SHIFT_VEIL_TIME) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _dip_busy() -> bool:
+	return _dip_tween != null and _dip_tween.is_running()
+
+
+func _toggle_view() -> void:
+	_fps = not _fps
+	_body.visible = not _fps
+	if _body.visible:
+		_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)  # Fresh shape on re-show.
 
 
 # --- Blink lid drawing (256x256 canvas, transparent background; drawn
@@ -1755,6 +1838,7 @@ func _animate(delta: float) -> void:
 		if _blink_timer <= 0.0:
 			_blink_phase = 0.0
 			_set_eyes_closed(true)
+	_update_lid(delta)
 
 	# Tennyo robe (Phase 2.1): furisode sleeve pendulums and the
 	# hagoromo ribbon strips follow the body's motion.
@@ -1781,12 +1865,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			if k.keycode == KEY_V:
-				_fps = not _fps
-				_body.visible = not _fps
-				if _body.visible:
-					_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)  # Fresh shape on re-show.
+				_dip_or_queue(_toggle_view)
 			elif k.keycode == KEY_X:
-				set_face_variant(_face_idx + 1)
+				_dip_or_queue(func() -> void: set_face_variant(_face_idx + 1))
 			elif k.keycode == KEY_SHIFT:
 				perform_dash()
 			elif k.keycode == KEY_Q:
@@ -2074,6 +2155,9 @@ func perform_shift() -> bool:
 		return false
 	if asteroid == null or float(asteroid.get("gas")) < SHIFT_GAS_COST:
 		return false
+	if _dip_busy():
+		_queued_action = Callable(self, "perform_shift")  # Runs right after the dip.
+		return false
 	_shift_pending = true
 	return true
 
@@ -2128,10 +2212,11 @@ func _execute_shift() -> void:
 	if uchumushi != null:
 		uchumushi.call("react_shift", start, target)
 	_spawn_streak(start, target)
+	_shift_veil()
 
 
 ## A brief additive streak along the shift path — the visible trace
-## of the 宇虫 field being hooked. One thin box, faded over 0.3 s.
+## of the 宇虫 field being hooked. One thin box, eased in and out (Issue #50).
 func _spawn_streak(a: Vector3, b: Vector3) -> void:
 	var len := a.distance_to(b)
 	if len < 0.5:
@@ -2141,7 +2226,7 @@ func _spawn_streak(a: Vector3, b: Vector3) -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	mat.albedo_color = Color(0.55, 0.95, 1.0, 0.85)
+	mat.albedo_color = Color(0.55, 0.95, 1.0, 0.0)  # Starts invisible; _update_streaks fades it in.
 	var box := BoxMesh.new()
 	box.size = Vector3(0.035, 0.035, 1.0)
 	var mi := MeshInstance3D.new()
@@ -2156,7 +2241,7 @@ func _spawn_streak(a: Vector3, b: Vector3) -> void:
 		up_ref = Vector3.RIGHT if absf(sdir.x) < 0.9 else Vector3.BACK
 	mi.global_transform = Transform3D(Basis.looking_at(sdir, up_ref), (a + b) * 0.5)
 	mi.scale = Vector3(1.0, 1.0, len)
-	_streaks.append({"mi": mi, "mat": mat, "life": 0.30})
+	_streaks.append({"mi": mi, "mat": mat, "life": STREAK_LIFE})
 
 
 func _update_streaks(delta: float) -> void:
@@ -2168,7 +2253,11 @@ func _update_streaks(delta: float) -> void:
 			_streaks.remove_at(i)
 		else:
 			s["life"] = life
-			(s["mat"] as StandardMaterial3D).albedo_color.a = 0.85 * life / 0.30
+			# Eased in over STREAK_FADE_IN, eased out over the rest.
+			var age := STREAK_LIFE - life
+			var a_in := smoothstep(0.0, STREAK_FADE_IN, age)
+			var a_out := smoothstep(0.0, STREAK_LIFE - STREAK_FADE_IN, life)
+			(s["mat"] as StandardMaterial3D).albedo_color.a = 0.85 * minf(a_in, a_out)
 
 
 func _input_dir() -> Vector3:
@@ -2216,6 +2305,10 @@ func _physics_process(delta: float) -> void:
 	shift_cooldown_left = maxf(shift_cooldown_left - delta, 0.0)
 	_dash_time = maxf(_dash_time - delta, 0.0)
 	_dash_flash = maxf(_dash_flash - delta * 3.0, 0.0)
+	if _queued_action.is_valid() and not _dip_busy():
+		var q := _queued_action
+		_queued_action = Callable()
+		q.call()
 	if _shift_pending:
 		_execute_shift()
 	_update_streaks(delta)
