@@ -278,10 +278,12 @@ func _meter(pos: Vector2, w: float, name: String, value: float, col: Color,
 		COL_DIM, HORIZONTAL_ALIGNMENT_RIGHT, w)
 	var bar := Rect2(pos + Vector2(0, 20), Vector2(w, 11))
 	# No frame or background box: the fill shows the amount, and a thin
-	# baseline under it marks the full length when the meter is empty.
+	# baseline flush with the fill's bottom edge marks the full length when
+	# the meter is empty.
 	var fill := Rect2(bar.position, Vector2(w * clampf(value, 0.0, 100.0) / 100.0, bar.size.y))
-	draw_rect(Rect2(bar.position + Vector2(-1, -1), fill.size + Vector2(2, 2)),
-		Color(0.0, 0.0, 0.04, 0.55))
-	draw_rect(fill, col)
-	draw_line(Vector2(bar.position.x, bar.end.y + 1.5), Vector2(bar.end.x, bar.end.y + 1.5),
+	if fill.size.x > 0.0:
+		draw_rect(Rect2(bar.position + Vector2(-1, -1), fill.size + Vector2(2, 2)),
+			Color(0.0, 0.0, 0.04, 0.55))
+		draw_rect(fill, col)
+	draw_line(Vector2(bar.position.x, bar.end.y - 0.5), Vector2(bar.end.x, bar.end.y - 0.5),
 		COL_EDGE, 1.0)
