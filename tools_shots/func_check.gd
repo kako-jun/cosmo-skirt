@@ -440,9 +440,13 @@ func _check_hud() -> void:
 		" level=", snappedf(float(hv.elevation_of(Vector3(0, 0, -1))), 0.01),
 		" down=", snappedf(float(hv.elevation_of(Vector3(0, -1, 0))), 0.01))
 	# Layout: the four HUD blocks must never overlap, either way up.
-	for vp in [Vector2(1280, 720), Vector2(720, 1280)]:
+	for vp in [Vector2(1280, 720), Vector2(720, 1280), Vector2(800, 360),
+			Vector2(360, 800), Vector2(933, 420), Vector2(420, 933), Vector2(667, 360)]:
 		var r: Dictionary = view.call("layout_rects", vp)
-		var keys := ["htape", "vtape", "minimap", "meters"]
+		# The settings gear (settings_ui.gd: 52 units, 8 from the right edge,
+		# 6 from the top) is part of the layout too.
+		r["gear"] = Rect2(vp.x - 8.0 - 52.0, 6.0, 52.0, 52.0)
+		var keys := ["htape", "vtape", "minimap", "meters", "gear"]
 		var overlaps := false
 		for i in keys.size():
 			for j in range(i + 1, keys.size()):

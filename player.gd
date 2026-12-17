@@ -202,6 +202,8 @@ var _front_panel_meshes: Array = []  # The two static overlap panels.
 # so the illustration's chin / jaw line stays hidden behind the
 # frame: eyes, nose and mouth show, the jaw contour does not.
 var _mask_mi: MeshInstance3D
+var _skirt  # Skirt (skirt.gd): waist cloth, fluttered like the collar ribbons.
+var _ears_mi: MeshInstance3D  # Cat ears (ears.gd).
 var _anim_t := 0.0
 var _stride_phase := 0.0
 var _swing := 0.0      # Smoothed walk-swing amount, 0..1.
@@ -269,6 +271,8 @@ func _ready() -> void:
 
 const Settings := preload("res://settings.gd")
 const ToonShader := preload("res://toon.gdshader")
+const Skirt := preload("res://skirt.gd")
+const Ears := preload("res://ears.gd")
 const VisorShader := preload("res://visor.gdshader")
 const FACE_CENTER := Vector3(0, 0.475, -0.13)
 
@@ -373,6 +377,8 @@ func _build_body() -> void:
 	# collar boxes of Phase 1.9 are gone: they read as straps.
 	_build_front_panels()
 	_build_front_ribbons()
+	_skirt = Skirt.new()
+	_skirt.build(_rig, shu)  # Waist skirt (Issue #41).
 
 	# --- Obi: a wide vermillion band around the waist, a mustard
 	# obijime cord across its middle, and a small flat knot at the back
@@ -386,6 +392,8 @@ func _build_body() -> void:
 	_part(_rig, _sphere(0.30, 18, 9), kinari, Vector3(0, 0.47, 0))
 	# Helmet base band in mustard.
 	_part(_rig, _cylinder(0.305, 0.07, 20), karashi, Vector3(0, 0.335, 0))
+	# Cat ears (Issue #43): white rounded cones on top of the helmet, one mesh.
+	_ears_mi = _part(_rig, Ears.make_mesh(), _flat_toon(Ears.COLOR, Ears.RIM, 0.25), Vector3.ZERO)
 
 	# --- The face inside the helmet (see _build_face): a skin head with
 	# an illustrated chibi face, hair and variant extras, sitting in a
@@ -461,6 +469,18 @@ func _seam_phi(y: float) -> float:
 ## wearer's-right side. Rows run from y_top down to y_bot.
 func _front_panel_mesh(r_off: float, rows: int, cols: int,
 		y_top: float, y_bot: float, over: bool) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+		_front_panel_arrays(r_off, rows, cols, y_top, y_bot, over, false))
+	return mesh
+
+
+## Surface arrays of a front panel. With flutter, the over panel's
+## free side (toward the seam, lower half) lifts off the chest by
+## _panel_lift (Issue #42); the lift is never negative, so the panel
+## never sinks below its base shell.
+func _front_panel_arrays(r_off: float, rows: int, cols: int,
+		y_top: float, y_bot: float, over: bool, flutter: bool) -> Array:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -475,7 +495,10 @@ func _front_panel_mesh(r_off: float, rows: int, cols: int,
 			hi = seam
 		for i in cols + 1:
 			var phi := lerpf(lo, hi, float(i) / cols)
-			var s := _chest_surf(phi, y, r_off)
+			var off := r_off
+			if flutter:
+				off += _panel_lift(phi, y)
+			var s := _chest_surf(phi, y, off)
 			verts.append(s[0])
 			normals.append(s[1])
 			uvs.append(Vector2(float(i) / cols, float(j) / rows))
@@ -492,9 +515,108 @@ func _front_panel_mesh(r_off: float, rows: int, cols: int,
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
+	return arrays
+
+
+## Kimono flutter (Issue #42). How far the over panel's cloth lifts off
+## the chest at (phi, y): zero at the wearer's-left side, the neck and
+## the obi tuck, growing toward the seam edge and the lower half — the
+## free edge of a kimono. Always >= 0 (the base shell is the floor, so
+## nothing sinks into the chest). Slow travelling sines, stronger with
+## walking / zero-G; at rest only a faint drift remains.
+const PANEL_FLUTTER_AMP := 0.036   # Max lift of the free edge (m). 0 = off.
+const PANEL_FLUTTER_REST := 0.45   # Share of the flutter left at rest.
+const PANEL_FLOAT_LIFT := 0.020    # Extra lift of the free edge in zero-G.
+const PANEL_SHIFT := 0.30          # Sideways slide toward the seam per metre of lift (the hem "turns up").
+const RIB_WAVE_GAIN := 3.2         # Collar-strip wave amplitude vs the old one.
+const RIB_ROOM := 0.030            # Extra headroom above the panel for the strips.
+const PANEL_ROWS := 10
+const PANEL_COLS := 12
+var _panel_energy := 0.0
+
+
+## Where the flutter applies: 0 at the wearer's-left side, the neck, and
+## the obi tuck (the bottom row returns to 0 so the hem stays tucked
+## behind the obi), up to 1 on the free edge in the lower half.
+func _panel_lift_weight(phi: float, y: float) -> float:
+	var u := clampf((phi + 56.0) / (_seam_phi(y) + 56.0), 0.0, 1.0)
+	var vr := clampf((0.315 - y) / 0.375, 0.0, 1.0)
+	return smoothstep(0.30, 1.0, u) * smoothstep(0.20, 0.60, vr) * (1.0 - smoothstep(0.86, 1.0, vr))
+
+
+func _panel_lift(phi: float, y: float) -> float:
+	return _panel_lift_w(_panel_lift_weight(phi, y), phi, y)
+
+
+func _panel_lift_w(w: float, phi: float, y: float) -> float:
+	if w <= 0.0:
+		return 0.0
+	var vr := clampf((0.315 - y) / 0.375, 0.0, 1.0)
+	var u := clampf((phi + 56.0) / (_seam_phi(y) + 56.0), 0.0, 1.0)
+	var wave := 0.5 + 0.5 * sin(_anim_t * 1.7 - vr * 4.2 + u * 2.4)
+	wave += 0.25 * sin(_anim_t * 2.9 - vr * 6.0 + 1.3)
+	var lift := PANEL_FLUTTER_AMP * w * (0.35 + 0.65 * clampf(wave, 0.0, 1.5)) * _panel_energy
+	lift += PANEL_FLOAT_LIFT * _float_amt * w
+	return maxf(lift, 0.0)
+
+
+var _panel_arrays: Array = []                 # Rest arrays of the over panel.
+var _panel_free_idx := PackedInt32Array()     # Vertices that can lift.
+var _panel_free_phi := PackedFloat32Array()
+var _panel_free_y := PackedFloat32Array()
+var _panel_free_w := PackedFloat32Array()
+
+
+func _update_front_panels() -> void:
+	if _front_panel_meshes.size() < 2:
+		return
+	if _panel_arrays.is_empty():
+		_panel_arrays = _front_panel_arrays(0.016, PANEL_ROWS, PANEL_COLS, 0.315, -0.06, true, false)
+		for j in PANEL_ROWS + 1:
+			var y := lerpf(0.315, -0.06, float(j) / PANEL_ROWS)
+			var seam := _seam_phi(y)
+			for i in PANEL_COLS + 1:
+				var phi := lerpf(-56.0, seam, float(i) / PANEL_COLS)
+				var w := _panel_lift_weight(phi, y)
+				if w > 0.0:
+					_panel_free_idx.append(j * (PANEL_COLS + 1) + i)
+					_panel_free_phi.append(phi)
+					_panel_free_y.append(y)
+					_panel_free_w.append(w)
+	_panel_energy = PANEL_FLUTTER_REST + (1.0 - PANEL_FLUTTER_REST) * clampf(_swing + _float_amt, 0.0, 1.0)
+	var arrays := _panel_arrays.duplicate()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL].duplicate()
+	var n_free := _panel_free_idx.size()
+	for k in n_free:
+		var phi := _panel_free_phi[k]
+		var lift := _panel_lift_w(_panel_free_w[k], phi, _panel_free_y[k])
+		# The lifted edge also slides toward the seam, so it reads as turned up.
+		var sf := _chest_surf(phi + rad_to_deg(lift * PANEL_SHIFT / 0.30),
+			_panel_free_y[k], 0.016 + lift)
+		verts[_panel_free_idx[k]] = sf[0]
+	# Re-derive the normals of moved vertices from the deformed grid, so the
+	# toon shading follows the cloth instead of staying the flat chest shade.
+	var stride := PANEL_COLS + 1
+	var n_all := verts.size()
+	for k in n_free:
+		var vi := _panel_free_idx[k]
+		var col := vi % stride
+		var row := vi / stride
+		var vu := verts[vi + (1 if col < PANEL_COLS else 0)] - verts[vi - (1 if col > 0 else 0)]
+		var vv := verts[mini(vi + (stride if row < PANEL_ROWS else 0), n_all - 1)] \
+			- verts[maxi(vi - (stride if row > 0 else 0), 0)]
+		var n := vu.cross(vv)
+		if n.length_squared() > 1e-10:
+			n = n.normalized()
+			if n.dot(normals[vi]) < 0.0:
+				n = -n
+			normals[vi] = n
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := _front_panel_meshes[1] as ArrayMesh
+	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
 
 
 ## Kimono front panels （左前）: the wearer's-right panel lies under,
@@ -602,7 +724,8 @@ func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float,
 	_ribbon_meshes.append(mesh)
 	_ribbon_paths.append({"pts": pts, "widths": widths, "phase": phase,
 		"floor_a": floor_a, "floor_b": floor_b, "ceil_b": ceil_b,
-		"tip_t0": tip_t0, "ceil_head": ceil_head})
+		"tip_t0": tip_t0, "ceil_head": ceil_head,
+		"rides_over": floor_a > 0.01})
 
 
 ## The cream collar band as cloth: two segmented strips in the
@@ -674,7 +797,7 @@ func _update_front_ribbons(delta: float) -> void:
 	if lag_target.length() > 0.022:
 		lag_target = lag_target.normalized() * 0.022
 	_ribbon_lag = _ribbon_lag.lerp(lag_target, 1.0 - exp(-5.0 * delta))
-	var energy := 0.7 + _swing * 0.45 + _float_amt * 0.9
+	var energy := Skirt.ribbon_energy(_swing, _float_amt)
 	for si in _ribbon_meshes.size():
 		var data: Dictionary = _ribbon_paths[si]
 		var pts: Array = data["pts"]
@@ -686,14 +809,15 @@ func _update_front_ribbons(delta: float) -> void:
 		for j in count:
 			var t := float(j) / float(count - 1)
 			var cp: Vector3 = pts[j]
-			var lift := sin(_anim_t * 2.4 - t * 5.5 + phase) * (0.0030 + 0.0080 * t)
-			lift += sin(_anim_t * 3.7 - t * 9.0 + phase * 1.7) * 0.0022 * t
-			lift *= energy
+			var lift := Skirt.ribbon_lift(_anim_t, t, phase, energy) * RIB_WAVE_GAIN
 			lift += _float_amt * 0.011 * t * t * t
 			var tip_mix := smoothstep(float(data["tip_t0"]), 1.0, t)
-			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix)
-			var ceil_off := float(data["ceil_b"]) \
-				+ pow(1.0 - tip_mix, 3.0) * float(data["ceil_head"])
+			# The strips ride the over panel, so they rise with its flutter
+			# (floor and ceiling alike: the tuck stays tucked).
+			var pl := _panel_lift(cp.x, cp.y) if data["rides_over"] else 0.0
+			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix) + pl
+			var ceil_off := float(data["ceil_b"]) + pl \
+				+ pow(1.0 - tip_mix, 3.0) * (float(data["ceil_head"]) + RIB_ROOM)
 			var eff_off := clampf(cp.z + lift, floor_off, ceil_off)
 			var s := _chest_surf(cp.x, cp.y, eff_off)
 			var pos: Vector3 = s[0]
@@ -1633,7 +1757,9 @@ func _animate(delta: float) -> void:
 		_update_hagoromo(delta)
 		# Collar cloth (this pass): the kimono front's cream band ripples
 		# gently on the chest, in the same cloth language.
+		_update_front_panels()
 		_update_front_ribbons(delta)
+		_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1641,13 +1767,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		_apply_look(mm.relative.x, mm.relative.y)
+		var k := _ui_px()
+		_apply_look(mm.relative.x * k, mm.relative.y * k)
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			if k.keycode == KEY_V:
 				_fps = not _fps
 				_body.visible = not _fps
+				if _body.visible:
+					_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)  # Fresh shape on re-show.
 			elif k.keycode == KEY_X:
 				set_face_variant(_face_idx + 1)
 			elif k.keycode == KEY_SHIFT:
@@ -1731,15 +1860,24 @@ func _input(event: InputEvent) -> void:
 			# tracked; stick/look stay frozen so the camera never jumps
 			# while a tool is being fired.
 			if not _swipe_fired[half] and float(_swipe_start_y[half]) >= 0.0:
-				if _half_centroid_y(half) - float(_swipe_start_y[half]) > TOOL_SWIPE_PX:
+				if (_half_centroid_y(half) - float(_swipe_start_y[half])) * _ui_px() > TOOL_SWIPE_PX:
 					_swipe_fired[half] = true
 					_use_tool(half)
 			return
 		if d.index == _touch_move_id:
-			var off := (d.position - _touch_move_origin) / 90.0
+			var off := (d.position - _touch_move_origin) * _ui_px() / 90.0
 			_touch_move = off.limit_length(1.0)
 		elif half == "right":
-			_apply_look(d.relative.x * 2.2, d.relative.y * 2.2)
+			var k := 2.2 * _ui_px()
+			_apply_look(d.relative.x * k, d.relative.y * k)
+
+
+## Physical pixels per UI unit (the window content scale factor, main.gd
+## "UI scale"). Input positions and deltas arrive in UI units; the touch and
+## mouse-look feel is tuned in physical pixels, so gesture maths multiplies
+## by this to stay unchanged at any scale.
+func _ui_px() -> float:
+	return get_window().content_scale_factor
 
 
 func _half_touch_count(half: String) -> int:

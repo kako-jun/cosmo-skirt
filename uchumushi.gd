@@ -8,9 +8,10 @@ extends Node3D
 ## fade-in/out blinking via the lifetime colour ramp, cyan to blue-green
 ## to sit inside the world's cosmic blue. Two billboard draw passes
 ## (wide soft halo + small bright core), additive, no depth write:
-## 220 particles, 2 draw calls — negligible against the 60 fps budget.
+## 70 particles, 2 draw calls — negligible against the 60 fps budget.
+## Density knob (COUNT) and spawn notes: see README ("宇虫").
 
-const COUNT := 220
+const COUNT := 70
 const RADIUS := 9.0        # Cloud radius around the player (m).
 const LIFETIME := 7.0      # Also the blink cycle length (s).
 
