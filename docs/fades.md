@@ -19,7 +19,7 @@ Design rule: nothing in the game appears, vanishes or switches abruptly. Everyth
 | 11 | HUD texts (status, mode, help) | swapped instantly | 0.2 s crossfade | `hud.gd`: `TEXT_FADE` (`_swap_text`) |
 | 12 | Shooting stars | ~1 s flights every 6.5-9.5 s | 3-4 s flights every 17-25 s, squared fade envelope | `sky.gdshader` (`MET0_*`, meteor slots) |
 | 13 | Giant comet | 13 s every 47 s | 26 s every 100 s | `COMET_DUR`, `COMET_PERIOD` |
-| 14 | Sound | n/a | not implemented in the game yet | |
+| 14 | Sound | n/a | the game has no sound, so nothing to fade | |
 
 Input during a dip: one V/X/Q pressed while a dip runs is queued (the latest wins) and runs right after it; it is not dropped. Headless harnesses can set `player.instant_transitions = true` to make the V/X dips run their switch immediately (it does not affect the shift, which is already instant).
 
@@ -39,11 +39,11 @@ Checked and left alone: minimap debris dots (clamped to the rim, never pop), sta
 
 The after-curve bumps (~21 s and ~31 s, 0.15-0.3) are a single mote's light swelling and fading as it passes near the camera; they are not the 0.0665 one-frame step.
 
-Not measured: 60 fps on a browser or device (particle count and draw passes are unchanged, the dip rectangle is not drawn at alpha 0; an estimate, not a measurement).
+60 fps on a browser or device was not measured: particle count and draw passes are unchanged and the dip rectangle is not drawn at alpha 0 (an estimate).
 
 ## Known limits
 
-- A mote passing very close to the camera is cut by the near plane in one frame (the remaining 0.0665 step). `StandardMaterial3D` `distance_fade` (both orders of min/max) made every mote vanish under Compatibility/GL, and a custom shader changed the look; both were dropped. Tracked in Issue #59.
+- A mote passing very close to the camera is cut by the near plane in one frame (whole-screen luminance step up to 0.0665). See Issue #59.
 
 ## Harnesses
 
