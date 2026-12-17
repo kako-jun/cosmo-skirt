@@ -32,7 +32,8 @@ const CAM_ARM := 3.4           # m: arm length (never shortened).
 const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 2.5x this).
 const CAM_STOP_TIME := 0.06    # s: follow stiffness once the target stops (quick, no long tail).
 const CAM_CLEARANCE := 0.5     # m: min height above the collision shell (final position).
-const CAM_MIN_DIST := 2.8      # m: min distance to the avatar eye (final position; measured >= 2.6).
+const CAM_MIN_DIST := 3.0      # m: min distance to the avatar eye (final position). The last pass is the clearance pass, so the distance can sag a little below this (see README, Camera).
+const CAM_GIN_TIME := 0.25     # s: hand-over of the camera target when gravity takes over.
 const CAM_SOFT := 0.15         # rad: soft width of the orbit-elevation floor.
 const CAM_SOFT_POS := 0.15     # m: soft width of the final-position guarantees.
 const SPEED_DRIFT := 6.0
@@ -220,6 +221,8 @@ var _smooth_up := Vector3.UP
 var _grav_strength := 0.0
 var _cam_pos := Vector3.ZERO
 var _cam_ready := false
+var _cam_gin_t := 99.0          # s since entering the ground facet (eases the target hand-over).
+var _cam_gin_from := Vector3.ZERO  # Old target at entry, then the offset being blended out.
 
 
 ## Rotate `cur` toward `target` by at most `max_angle` radians.
@@ -1988,6 +1991,8 @@ func _enter_facet() -> void:
 	_build_facet_basis(-_view_basis.z)
 	_derive_yaw_pitch(-_view_basis.z)
 	_facet_active = true
+	_cam_gin_t = 0.0
+	_cam_gin_from = _cam_want_prev
 	_facet_rebasing = false
 
 
@@ -2339,12 +2344,18 @@ func _cam_orbit_offset(eye: Vector3) -> Vector3:
 		var hi := 1.2
 		var emin := lo
 		if _cam_clearance(eye, u, upf, lo) < CAM_CLEARANCE:
-			for i in 8:
+			# 12 steps: the elevation floor is resolved to ~0.0014 rad (~5 mm
+			# at the 3.4 m arm), so no visible stair-stepping.
+			for i in 12:
 				var mid := 0.5 * (lo + hi)
 				if _cam_clearance(eye, u, upf, mid) < CAM_CLEARANCE:
 					lo = mid
 				else:
 					hi = mid
+			# Not assumed smooth or monotonic: on a step or crater rim the
+			# bisection may land anywhere on the ledge, but the result only
+			# steers the target (and is low-passed by the spring); the final
+			# position guarantee is _cam_constrain, which is continuous.
 			# If even `hi` (1.2 rad, ~69 deg above the horizon) does not
 			# clear the floor, `hi` is what we take: the camera tops out
 			# there instead of flying straight up.
@@ -2421,7 +2432,17 @@ func _update_camera(delta: float) -> void:
 		var want := eye - fwd * CAM_ARM + _smooth_up * 0.3
 		if in_gravity and _facet_active:
 			want = eye + _cam_orbit_offset(eye) + _smooth_up * 0.3
+		if _cam_gin_t < CAM_GIN_TIME:
+			# Entering gravity switches the target from the drift offset to
+			# the facet orbit; hand over smoothly instead of in one frame.
+			# Blend the OFFSET (old target - new target at entry) to zero, so
+			# the target keeps moving with the avatar during the hand-over.
+			if _cam_gin_t == 0.0:
+				_cam_gin_from = _cam_gin_from - want
+			_cam_gin_t += delta
+			want += _cam_gin_from * (1.0 - smoothstep(0.0, CAM_GIN_TIME, _cam_gin_t))
 		if not _cam_ready:
+			_cam_gin_t = 99.0
 			_cam_pos = want
 			_cam_vel = Vector3.ZERO
 			_cam_want_prev = want
