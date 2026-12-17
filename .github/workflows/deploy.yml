@@ -36,10 +36,11 @@ jobs:
           mkdir -p "$dest"
           cp -r /tmp/tpz/templates/* "$dest/"
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
       - name: Check bundled font covers all Japanese text in code
-        run: |
-          pip install --quiet fonttools brotli
-          python3 tools/build_font.py --check
+        run: uv run --with fonttools --with brotli python3 tools/build_font.py --check
 
       - name: Import project
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --import

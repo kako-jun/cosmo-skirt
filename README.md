@@ -126,7 +126,7 @@ Note: the build uses the single-threaded web template, so it does not require cr
 
 Web builds have no system CJK font (the browser sandbox exposes none), so Japanese text rendered as tofu. The project theme font (`gui/theme/custom_font` in `project.godot`) is a subset of Noto Sans JP, so every Label / Button / `draw_string` falls back to it.
 
-- Font: Noto Sans JP (c) Adobe / Google, SIL Open Font License 1.1 (`LICENSES/OFL-NotoSansJP.txt`). Source: https://github.com/google/fonts/tree/main/ofl/notosansjp
+- Font: Noto Sans JP, Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. SIL Open Font License 1.1 (`LICENSES/OFL-NotoSansJP.txt`). The bundled file is a subsetted derivative (static wght 500 instance, glyphs removed) of the original and is redistributed under the same OFL 1.1. Source: https://github.com/google/fonts/tree/main/ofl/notosansjp
 - `fonts/NotoSansJP-subset.woff2` (~470 KB, wght 500): ASCII, kana, full-width forms, JIS X 0208 level-1 kanji, plus every non-ASCII char used in `*.gd` / `*.tscn`. Adds ~470 KB to `index.pck`.
 - Regenerate (after downloading `NotoSansJP[wght].ttf` from the source above into any scratch dir):
 

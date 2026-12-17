@@ -6,7 +6,8 @@ Usage:
 
 Source: https://github.com/google/fonts/tree/main/ofl/notosansjp (SIL OFL 1.1,
 see LICENSES/OFL-NotoSansJP.txt). Glyph set = ASCII + kana + CJK/full-width
-punctuation + JIS X 0208 level-1 kanji + every non-ASCII char used in *.gd/*.tscn.
+punctuation + JIS X 0208 level-1 kanji + every non-ASCII char used in *.gd/*.tscn (comments included).
+--check only inspects string literals (what can reach the screen).
 """
 import pathlib, sys
 
@@ -15,10 +16,46 @@ OUT = ROOT / "fonts" / "NotoSansJP-subset.woff2"
 EXTRA = "–—…↓↑→←•·・！？（）「」『』【】、。〜～％＋－×÷°←→↑↓□■▲▼◆◇○●"
 
 
-def code_chars() -> set:
+def _sources():
+    skip = ("shots", "tools_shots", "addons", "build", ".godot")
+    for p in sorted(ROOT.rglob("*")):
+        rel = p.relative_to(ROOT).parts
+        if p.suffix in (".gd", ".tscn") and rel[0] not in skip:
+            yield p
+
+
+def _literals(text: str, comments: bool) -> str:
+    """Return only the text inside "..." / '...' (GDScript '#' comments skipped)."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if comments and c == "#":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c in "\"'":
+            q = c * 3 if text.startswith(c * 3, i) else c
+            i += len(q)
+            while i < n and not text.startswith(q, i):
+                if text[i] == "\\":
+                    i += 1
+                elif len(q) == 1 and text[i] == "\n":
+                    break
+                else:
+                    out.append(text[i])
+                i += 1
+            i += len(q)
+        else:
+            i += 1
+    return "".join(out)
+
+
+def code_chars(literals_only: bool = False) -> set:
     s = set()
-    for p in list(ROOT.glob("*.gd")) + list(ROOT.glob("*.tscn")):
-        s |= {c for c in p.read_text(encoding="utf-8") if ord(c) > 127}
+    for p in _sources():
+        t = p.read_text(encoding="utf-8")
+        if literals_only:
+            t = _literals(t, p.suffix == ".gd")
+        s |= {c for c in t if ord(c) > 127}
     return s
 
 
@@ -44,11 +81,12 @@ def wanted() -> set:
 def check() -> int:
     from fontTools.ttLib import TTFont
     cmap = TTFont(OUT).getBestCmap()
-    missing = sorted(c for c in code_chars() if ord(c) not in cmap)
+    used = code_chars(literals_only=True)
+    missing = sorted(c for c in used if ord(c) not in cmap)
     if missing:
         print("MISSING glyphs in subset:", "".join(missing))
         return 1
-    print(f"OK: all {len(code_chars())} non-ASCII chars used in code are in the subset")
+    print(f"OK: all {len(used)} non-ASCII chars in string literals are in the subset")
     return 0
 
 
@@ -58,7 +96,8 @@ def build(src: str) -> None:
     from fontTools import subset
     f = TTFont(src)
     if "fvar" in f:
-        f = instantiateVariableFont(f, {"wght": 500})
+        f = instantiateVariableFont(f, {"wght": 500}, updateFontNames=True)
+    f["OS/2"].usWeightClass = 500
     opts = subset.Options()
     opts.layout_features = ["kern", "vert", "palt"]
     opts.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
