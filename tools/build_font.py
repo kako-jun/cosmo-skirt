@@ -2,7 +2,7 @@
 
 Usage:
   uv run --with fonttools --with brotli python3 tools/build_font.py SRC_TTF   # regenerate
-  uv run python3 tools/build_font.py --check                                  # coverage check only
+  uv run --with fonttools --with brotli python3 tools/build_font.py --check                                  # coverage check only
 
 Source: https://github.com/google/fonts/tree/main/ofl/notosansjp (SIL OFL 1.1,
 see LICENSES/OFL-NotoSansJP.txt). Glyph set = ASCII + kana + CJK/full-width

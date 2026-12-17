@@ -38,7 +38,7 @@ jobs:
 
       - name: Check bundled font covers all Japanese text in code
         run: |
-          pip install --quiet fonttools
+          pip install --quiet fonttools brotli
           python3 tools/build_font.py --check
 
       - name: Import project

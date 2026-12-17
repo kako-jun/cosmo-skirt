@@ -137,7 +137,7 @@ uv run --with fonttools --with brotli python3 tools/build_font.py /path/to/NotoS
 - Coverage check (runs in CI before the export; fails if code uses a glyph the subset lacks):
 
 ```sh
-uv run --with fonttools python3 tools/build_font.py --check
+uv run --with fonttools --with brotli python3 tools/build_font.py --check
 ```
 
 ### Performance: one configuration (no quality settings)
