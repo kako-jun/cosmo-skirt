@@ -32,7 +32,7 @@ const CAM_ARM := 3.4           # m: arm length (never shortened).
 const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 3x this).
 const CAM_STOP_TIME := 0.06    # s: follow stiffness once the target stops (quick, no long tail).
 const CAM_CLEARANCE := 0.5     # m: min height above the collision shell (final position).
-const CAM_MIN_DIST := 3.0      # m: min distance to the avatar eye (final position). The last pass is the clearance pass, so the distance can sag a little below this (see README, Camera).
+const CAM_MIN_DIST := 3.0      # m: min distance to the avatar eye (final position). The last pass is the clearance pass, so the distance can sag a little below this (see docs/camera.md).
 const CAM_GIN_TIME := 0.25     # s: hand-over of the camera target when gravity takes over.
 const CAM_CORR_TIME := 0.04    # s: low-pass on the final constraint correction (no one-frame shove).
 const CAM_SOFT := 0.15         # rad: soft width of the orbit-elevation floor.
@@ -2443,6 +2443,8 @@ func _update_camera(delta: float) -> void:
 			want = eye + _cam_orbit_offset(eye) + _smooth_up * 0.3
 		if not _cam_ready:
 			_cam_gin_t = 99.0  # A camera cut also cancels any pending hand-over.
+			_cam_w = 0.0  # ...and forgets the stop-detection state.
+			_cam_vt_prev = 0.0
 			_cam_pos = want
 			_cam_vel = Vector3.ZERO
 			_cam_want_prev = want

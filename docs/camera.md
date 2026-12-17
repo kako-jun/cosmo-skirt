@@ -39,11 +39,11 @@ The drift camera (outside gravity) uses the same spring, so it is lazier than th
 
 ## Known limits
 
-- **Gravity entry, worst case**: falling onto the rock at about 10 m/s while looking steeply up (pitch 0.8) still produces a camera acceleration of about 480 m/s2 at 60 Hz in one frame series (main: 929). It is milder at 30 / 10 Hz and for gentle entries. If it is noticeable on a real phone, that is kako-jun's call.
+- **Gravity entry, worst case**: falling onto the rock at about 10 m/s while looking steeply up (pitch 0.8) still produces a camera acceleration of about 480 m/s2 at 60 Hz in one frame series . It is milder at 30 / 10 Hz and for gentle entries.
 - **Rooms**: the carved room (3.2 x 2.6 x 3.6 m) is smaller than the arm, so once the avatar is inside (radius about 4.8 m or less) the camera sits behind a wall and the avatar is hidden. The window mouth and tunnel are fine. The old camera behaved the same.
 - **Only the home asteroid**: clearance uses `_collision_radius` of the home asteroid. Other rocks, debris and any new collider are not considered.
 - **Hard stops**: if the avatar stops in one frame from a dash (8.5 m/s), the camera needs about 0.3 s to settle (walking-speed one-frame stop: 0.22 s). A normal key release does not do this.
-- **Cost**: `_cam_orbit_offset` calls `_collision_radius` about 14 times per frame (about 0.2 ms per call on a desktop). Phone cost is checked in Issue #28.
+- **Cost**: `_cam_orbit_offset` calls `_collision_radius` about 14 times per frame (about 0.2 ms per call on a desktop). Real-phone load: Issue #28.
 
 ## Measurement
 
@@ -55,29 +55,29 @@ Headless Godot (`godot --headless --path . res://tools_shots/<harness>.tscn`) wi
 
 Definitions: clearance and distance are measured for the final camera position. Acceleration is the second difference of the camera position relative to the asteroid. Stop response uses the spring state (`_cam_pos`, before the final constraint) against its target `want`: `t_av` = avatar within 1 cm of its final rest, `t_tgt` = camera within 1 cm of the target, `t_rest` = camera within 1 cm of the final target, `lag = t_tgt - t_av` (signed), all after key release.
 
-### Results (main = before this change; 60 Hz unless noted; acc in m/s2)
+### Results (60 Hz unless noted; acc in m/s2)
 
-| Scenario | Clearance main / now | Min distance main / now | acc main / now |
+| Scenario | Min clearance (m) | Min distance (m) | Max acc |
 |---|---|---|---|
-| Look sweep | -1.98 / 0.77 | 3.09 / 3.36 | 123 / 60 |
-| Dash + look up | -2.15 / 0.68 | 2.47 / 3.12 | 474 / 163 |
-| Walk back | -2.00 / 0.74 | 3.04 / 3.23 | 56 / 18 |
-| Jump / land | -1.33 / 0.80 | 2.99 / 3.26 | 206 / 20 |
-| Gravity in | -1.86 / 0.34 | 2.45 / 2.72 | 929 / 483 |
-| Window | -1.80 / 0.74 | 3.02 / 3.22 | 309 / 137 |
-| Window drop | 0.51 / 0.87 | 3.15 / 3.32 | 123 / 59 |
-| Room walk | -2.02 / 0.76 | 3.19 / 3.41 | 24 / 21 |
+| Look sweep | 0.77 | 3.36 | 60 |
+| Dash + look up | 0.68 | 3.12 | 163 |
+| Walk back | 0.74 | 3.23 | 18 |
+| Jump / land | 0.80 | 3.26 | 20 |
+| Gravity in | 0.34 | 2.72 | 483 |
+| Window | 0.74 | 3.22 | 137 |
+| Window drop | 0.87 | 3.32 | 59 |
+| Room walk | 0.76 | 3.41 | 21 |
 
-Horizon rate at gravity entry: 161 rad/s before, 1.15 rad/s now. At 30 / 10 Hz the minimum distance is 3.1 or more and the clearance 0.7 or more (gravity in: 64 / 44 m/s2).
+Horizon rate at gravity entry: 1.15 rad/s. At 30 / 10 Hz the minimum distance is 3.1 or more, the clearance 0.7 or more, and gravity in is 64 / 44 m/s2.
 
-Start and stop (top speed 3.9 m/s), times in seconds:
+Start and stop (top speed 3.9 m/s), times in seconds after key release:
 
-| Hz | 90% speed main / now | Release: t_av / t_tgt / t_rest / lag | Overshoot |
+| Hz | 90% speed | t_av / t_tgt / t_rest / lag | Overshoot |
 |---|---|---|---|
-| 60 | 0.28 / 0.37 | 0.38 / 0.37 / 0.43 / -0.02 | 0 |
-| 30 | 0.27 / 0.37 | 0.33 / 0.33 / 0.40 / 0.00 | 0 |
-| 10 | 0.30 / 0.40 | 0.40 / 0.30 / 0.40 / -0.10 | 0 |
+| 60 | 0.37 | 0.38 / 0.37 / 0.43 / -0.02 | 0 |
+| 30 | 0.37 | 0.33 / 0.33 / 0.40 / 0.00 | 0 |
+| 10 | 0.40 | 0.40 / 0.30 / 0.40 / -0.10 | 0 |
 
-One-frame stop (`CLIP_HARDSTOP`), 60 Hz: walking 3.9 m/s t_tgt 0.22 s; dash 8.5 m/s t_tgt 0.32 s.
+One-frame stop (`CLIP_HARDSTOP`), 60 Hz: walking (3.9 m/s) t_tgt 0.22 s; dash (8.5 m/s) t_tgt 0.32 s.
 
-Hand-over cases (`GIN`, largest one-frame camera move after entering gravity): plain 0.43 m, right after a shift 0.04 m, FPS to TPS 0.04 m (before the fix the last two were 0.40 m).
+Hand-over cases (`GIN`, largest one-frame camera move after entering gravity): plain 0.43 m, right after a shift 0.04 m, FPS to TPS 0.04 m.
