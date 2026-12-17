@@ -20,8 +20,6 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_player = _main.get("_player")
 	_asteroid = _main.get("_asteroid")
-	if _tag == "before":
-		_player.get("_ears_mi").visible = false
 	_run()
 
 
@@ -39,10 +37,10 @@ func _snap(name: String) -> void:
 
 
 ## Camera around the helmet: yaw 0 = looking at the face, 90 = side, 180 = back.
-func _orbit(yaw_deg: float, dist: float) -> void:
+func _orbit(yaw_deg: float, dist: float, cy := 0.45) -> void:
 	var rig: Node3D = _player.get("_rig")
 	var b: Basis = rig.global_transform.basis
-	var c: Vector3 = rig.global_position + b * Vector3(0, 0.45, 0)
+	var c: Vector3 = rig.global_position + b * Vector3(0, cy, 0)
 	var y := deg_to_rad(yaw_deg)
 	var off := b * Vector3(sin(y), 0.22, -cos(y)) * dist
 	_cam.global_position = c + off
@@ -72,8 +70,10 @@ func _run() -> void:
 	_cam.top_level = true
 	_player.add_child(_cam)
 	_cam.make_current()
-	for v in [["front", 0.0], ["side", 90.0], ["back", 180.0]]:
-		_orbit(v[1], 1.6)
+	for v in [["front", 0.0, 1.6, 0.45], ["side", 90.0, 1.6, 0.45], ["back", 180.0, 1.6, 0.45],
+			["diag", 35.0, 1.6, 0.45], ["zoom_front", 20.0, 0.75, 0.62], ["zoom_back", 160.0, 0.75, 0.62],
+			["zoom_side", 90.0, 0.75, 0.62]]:
+		_orbit(v[1], v[2], v[3])
 		await _wait_real(0.3)
 		await _snap(v[0])
 	# Flight (zero-G), seen from the side.
