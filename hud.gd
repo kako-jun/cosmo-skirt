@@ -63,7 +63,7 @@ func _ready() -> void:
 	_status_label.text = _phrases("[E]岩に近づいて、コケを送り込もう。")
 
 	# Cheat-sheet (icons + short words, help_view.gd) above the bottom band,
-	# (right-aligned). It follows the LAST input kind (touch vs key/mouse), so a
+	# right-aligned. It follows the LAST input kind (touch vs key/mouse), so a
 	# touch-capable laptop still gets the key list. Start from the device.
 	_touch_ui = DisplayServer.is_touchscreen_available()
 	_help_view = HelpView.new()
@@ -132,6 +132,7 @@ func _process(delta: float) -> void:
 	var inset := HudView.safe_inset(get_viewport().get_visible_rect().size)
 	if inset != _inset:
 		_place_text()  # The safe area changed (rotation, late first report).
+		_help_view.queue_redraw()
 	_apply_hint()
 	if _player != null and is_instance_valid(_player):
 		var cam := _player.get("_cam") as Camera3D

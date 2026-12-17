@@ -506,6 +506,12 @@ func _check_hud() -> void:
 						if (r[keys[i]] as Rect2).intersects(r[keys[j]] as Rect2):
 							overlaps = true
 							hit.append(keys[i] + "/" + keys[j])
+			if with_inset and vp == Vector2(800, 360):
+				var hk: Rect2 = help_by_kind[false]
+				var tx: Rect2 = r["text"]
+				print("FUNC hud help keys 800x360 inset: rows=", int(hk.size.y / 28.0), " top=", hk.position.y,
+					" rect=", hk, " text_rect=", Rect2(tx.position, Vector2(250.0, 81.0)),
+					" gap_to_text_bottom=", hk.position.y - (tx.position.y + 81.0), " gap_to_meters=", hk.position.x - (r["meters"] as Rect2).end.x)
 			hv_node.set("touch", false)
 			hv_node.set("esc", false)
 			print("FUNC hud layout ", int(vp.x), "x", int(vp.y), " inset=", inset, ": overlaps=", overlaps, " hits=", hit,
@@ -595,7 +601,7 @@ func _check_hud() -> void:
 				if b3.intersects(hud.get("_help_view").call("layout", vp3, ins) as Rect2):
 					meas_hits.append(str(int(vp3.x)) + "x" + str(int(vp3.y)) + ":help")
 	hud.get("_help_view").set("touch", false)
-	print("FUNC hud text measured: size=", box_measured, " in_safe_area=", meas_ok, " clear=", meas_hits.is_empty(), " hits=", meas_hits)
+	print("FUNC hud text measured: size_positive=", box_measured.x > 0.0 and box_measured.y > 0.0, " size=", box_measured, " in_safe_area=", meas_ok, " clear=", meas_hits.is_empty(), " hits=", meas_hits)
 	var vp_now := get_viewport().get_visible_rect().size
 	if vp_now.x < 200.0:
 		print("FUNC hud help: skipped (dummy headless viewport ", vp_now, ")")
