@@ -46,8 +46,9 @@ func _ready() -> void:
 
 	_mode_label = _make_label(root, 17)
 	_mode_label.custom_minimum_size = Vector2(250, 0)
-	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mode_label.max_lines_visible = 2
+	# One line, trimmed with an ellipsis: wrapping would orphan "状態:".
+	_mode_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_mode_label.clip_text = true
 	_mode_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label = _make_label(root, 17)
 	_status_label.custom_minimum_size = Vector2(250, 0)
@@ -55,7 +56,7 @@ func _ready() -> void:
 	# The status block's height is capped structurally: at most 2 lines.
 	_status_label.max_lines_visible = 2
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status_label.text = "岩に近づいて、E でコケを送り込もう。"
+	_status_label.text = "[E]岩に近づいて、コケを送り込もう。"
 
 	# Cheat-sheet along the bottom, right of the minimap. Its rect is
 	# fitted to the viewport in _layout_help() so the text wraps

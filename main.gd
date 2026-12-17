@@ -137,7 +137,7 @@ func _process(_delta: float) -> void:
 ## Real tools arrive with Issue #9; for now just report it.
 func _on_tool_used(hand: String) -> void:
 	var label := "右手" if hand == "right" else "左手"
-	_hud.call("set_status", label + "の道具を使った（仮）— 道具の中身は Issue #9 で実装")
+	_hud.call("set_status", label + "の道具を使った（仮）— 道具の中身は未実装（Issue #9）")
 
 
 func _unhandled_input(event: InputEvent) -> void:
