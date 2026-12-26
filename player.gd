@@ -190,6 +190,7 @@ var _emblem_mat: StandardMaterial3D
 const HAG_SEGMENTS := 18
 const HAG_LENGTH := 1.15
 var _hag_meshes: Array = []  # One ArrayMesh per ribbon (0 = left, 1 = right).
+var _hag_phase := 0.0
 var _hag_dir: Array = [
 	Vector3(-0.38, -0.55, 0.74).normalized(),
 	Vector3(0.38, -0.55, 0.74).normalized(),
@@ -203,7 +204,7 @@ var _slv_prev_armvel: Array = [0.0, 0.0]
 var _slv_prev_lvel := Vector3.ZERO
 # Front cloth (this pass): the kimono front is two overlapping
 # parametric panels on the chest (wearer's-left panel over the right
-# — 左前), and the cream collar band is no longer two rigid boxes but
+# — 左前), and the white collar band is no longer two rigid boxes but
 # a pair of soft cloth strips in the hagoromo's language: segmented
 # strips rebuilt every frame, sine wave + velocity lag, same toon
 # material family. The main strip runs neck -> throat -> diagonally
@@ -223,6 +224,7 @@ var _front_panel_meshes: Array = []  # The two static overlap panels.
 # so the illustration's chin / jaw line stays hidden behind the
 # frame: eyes, nose and mouth show, the jaw contour does not.
 var _mask_mi: MeshInstance3D
+var _antenna := preload("res://antenna.gd").new()
 var _skirt  # Skirt (skirt.gd): waist cloth, fluttered like the collar ribbons.
 var _ears_mi: MeshInstance3D  # Cat ears (ears.gd).
 var _anim_t := 0.0
@@ -380,25 +382,26 @@ func _build_body() -> void:
 	# proportions stay (big round helmet, small round body, stubby
 	# limbs), but the outfit is fictional Japanese dress: a crossed
 	# collar, an obi band with an obijime cord, kimono-ish sleeves,
-	# and a hakama-like flare over the legs. Colours are muted
-	# traditional Japanese tones (kusumi / wafuu) — pure white read as
-	# fake. No backpack: propulsion lives in the feet (see
+	# and a hakama-like flare over the legs. The palette comes from a pale blue summer yukata. No backpack: propulsion lives in the feet (see
 	# _make_leg), and the back carries a square emblem panel instead.
 	# Everything stays low-poly with smooth normals in the shared toon
 	# material (DS FF3 rule).
-	var ai := _flat_toon(Color(0.31, 0.34, 0.38), Color(0.49, 0.54, 0.61), 0.15)  # ai indigo cloth
-	var nezumi := _flat_toon(Color(0.48, 0.51, 0.45), Color(0.6, 0.7, 0.9), 0.22)  # rikyuu-nezumi grey-green
-	var kinari := _flat_toon(Color(0.85, 0.80, 0.69), Color(0.9, 0.85, 0.7), 0.25)  # kinari cream
-	var obi := _flat_toon(Color(0.33, 0.27, 0.23), Color(0.55, 0.47, 0.42), 0.13)  # dark brown
-	var old_gold := _flat_toon(Color(0.43, 0.39, 0.31), Color(0.65, 0.60, 0.49), 0.15)  # aged gold
-	var skirt_mat := _flat_toon(Color(0.29, 0.32, 0.36), Color(0.52, 0.58, 0.64), 0.12)  # indigo-grey
+	var ai := _flat_toon(Color(0.47, 0.79, 0.89), Color(0.55, 0.78, 0.91), 0.15)  # water-blue cloth
+	var nezumi := _flat_toon(Color(0.52, 0.81, 0.90), Color(0.6, 0.7, 0.9), 0.22)  # light blue
+	var kinari := _flat_toon(Color(0.83, 0.88, 0.90), Color(0.76, 0.87, 0.94), 0.25)  # cool white
+	var obi := _flat_toon(Color(0.12, 0.39, 0.72), Color(0.35, 0.64, 0.88), 0.13)  # blue
+	var aqua_trim := _flat_toon(Color(0.30, 0.65, 0.83), Color(0.48, 0.79, 0.91), 0.15)  # aqua
+	var skirt_mat := _flat_toon(Color(0.44, 0.76, 0.88), Color(0.55, 0.78, 0.91), 0.12)  # water blue
+	skirt_mat.set_shader_parameter("albedo_tex", Skirt.water_pattern())
+	skirt_mat.set_shader_parameter("tex_scale", 1.0)
+	skirt_mat.set_shader_parameter("use_texture", true)
 
 	_rig = Node3D.new()
 	_body.add_child(_rig)
 
-	# --- Small round torso in indigo cloth ---
+	# --- Small round torso in water-blue cloth ---
 	_part(_rig, _capsule(0.30, 0.74, 12), ai, Vector3(0, -0.04, 0))
-	# Hakama-like flare over the hips/legs (grey-green, gently flared).
+	# Hakama-like flare over the hips/legs (light blue, gently flared).
 	var hakama := CylinderMesh.new()
 	hakama.top_radius = 0.295
 	hakama.bottom_radius = 0.345
@@ -407,26 +410,29 @@ func _build_body() -> void:
 	_part(_rig, hakama, nezumi, Vector3(0, -0.245, 0))
 
 	# --- Kimono front (this pass): two overlapping parametric panels
-	# on the chest (wearer's-left over the right — 左前) and the cream
+	# on the chest (wearer's-left over the right — 左前) and the white
 	# collar band as soft cloth strips over them. The straight rigid
 	# collar boxes of Phase 1.9 are gone: they read as straps.
 	_build_front_panels()
 	_build_front_ribbons()
 	_skirt = Skirt.new()
 	_skirt.build(_rig, skirt_mat)  # Waist skirt (Issue #41).
+	_antenna.build(_rig,
+		_flat_toon(Color(0.28, 0.46, 0.60), Color(0.50, 0.76, 0.92), 0.22),
+		_flat_toon(Color(0.43, 0.75, 0.86), Color(0.74, 0.94, 1.0), 0.48))
 
-	# --- Obi: a dark brown band around the waist, an aged gold
+	# --- Obi: a blue band around the waist, an aqua
 	# obijime cord across its middle, and a small flat knot at the back
 	# (below the emblem panel).
 	_part(_rig, _cylinder(0.318, 0.17, 20), obi, Vector3(0, -0.135, 0))
-	_part(_rig, _cylinder(0.326, 0.038, 20), old_gold, Vector3(0, -0.135, 0))
+	_part(_rig, _cylinder(0.326, 0.038, 20), aqua_trim, Vector3(0, -0.135, 0))
 	_part(_rig, _box(Vector3(0.17, 0.12, 0.055)), obi, Vector3(0, -0.135, 0.305),
 		Vector3.ONE, Vector3(0.15, 0, 0))
 
-	# --- Big round helmet in kinari cream (not pure white) ---
+	# --- Big round helmet in cool white (not pure white) ---
 	_part(_rig, _sphere(0.30, 18, 9), kinari, Vector3(0, 0.47, 0))
-	# Helmet base band in aged gold.
-	_part(_rig, _cylinder(0.305, 0.07, 20), old_gold, Vector3(0, 0.335, 0))
+	# Helmet base band in aqua.
+	_part(_rig, _cylinder(0.305, 0.07, 20), aqua_trim, Vector3(0, 0.335, 0))
 	# Cat ears (Issue #43): white rounded cones on top of the helmet, one mesh.
 	_ears_mi = _part(_rig, Ears.make_mesh(), _flat_toon(Ears.COLOR, Ears.RIM, 0.25), Vector3.ZERO)
 
@@ -558,9 +564,9 @@ func _front_panel_arrays(r_off: float, rows: int, cols: int,
 ## the obi tuck, growing toward the seam edge and the lower half — the
 ## free edge of a kimono. Always >= 0 (the base shell is the floor, so
 ## nothing sinks into the chest). Slow travelling sines, stronger with
-## walking / zero-G; at rest only a faint drift remains.
+## walking / zero-G; the free edge keeps rippling at rest.
 const PANEL_FLUTTER_AMP := 0.036   # Max lift of the free edge (m). 0 = off.
-const PANEL_FLUTTER_REST := 0.45   # Share of the flutter left at rest.
+const PANEL_FLUTTER_REST := 0.82   # Share of the flutter left at rest.
 const PANEL_FLOAT_LIFT := 0.020    # Extra lift of the free edge in zero-G.
 const PANEL_SHIFT := 0.30          # Sideways slide toward the seam per metre of lift (the hem "turns up").
 const RIB_WAVE_GAIN := 3.2         # Collar-strip wave amplitude vs the old one.
@@ -590,7 +596,7 @@ func _panel_lift_w(w: float, phi: float, y: float) -> float:
 	var u := clampf((phi + 56.0) / (_seam_phi(y) + 56.0), 0.0, 1.0)
 	var wave := 0.5 + 0.5 * sin(_anim_t * 1.7 - vr * 4.2 + u * 2.4)
 	wave += 0.25 * sin(_anim_t * 2.9 - vr * 6.0 + 1.3)
-	var lift := PANEL_FLUTTER_AMP * w * (0.35 + 0.65 * clampf(wave, 0.0, 1.5)) * _panel_energy
+	var lift := PANEL_FLUTTER_AMP * w * (0.12 + 0.88 * smoothstep(-0.15, 1.15, wave)) * _panel_energy
 	lift += PANEL_FLOAT_LIFT * _float_amt * w
 	return maxf(lift, 0.0)
 
@@ -656,13 +662,13 @@ func _update_front_panels() -> void:
 
 ## Kimono front panels （左前）: the wearer's-right panel lies under,
 ## the wearer's-left panel overlaps it. The over panel rides 0.011
-## further out and keeps the torso's indigo; the under panel is a
+## further out and keeps the torso’s water blue; the under panel is a
 ## clearly darker shade. The radial step plus the shade difference
 ## makes the diagonal overlap seam read as a real seam. Both panels
 ## tuck behind the obi at the bottom and into the helmet at the top.
 func _build_front_panels() -> void:
-	var ai := _flat_toon(Color(0.31, 0.34, 0.38), Color(0.49, 0.54, 0.61), 0.15)
-	var ai_dark := _flat_toon(Color(0.25, 0.31, 0.46), Color(0.48, 0.62, 0.92), 0.22)
+	var ai := _flat_toon(Color(0.47, 0.79, 0.89), Color(0.55, 0.78, 0.91), 0.15)
+	var ai_dark := _flat_toon(Color(0.31, 0.63, 0.81), Color(0.48, 0.62, 0.92), 0.22)
 	var under := MeshInstance3D.new()
 	under.mesh = _front_panel_mesh(0.005, 10, 10, 0.315, -0.06, false)
 	under.material_override = ai_dark
@@ -677,16 +683,16 @@ func _build_front_panels() -> void:
 	_front_panel_meshes.append(over.mesh)
 
 
-## The collar-cloth texture (96x256): kinari cream with a soft
-## lengthwise shading toward the tip, thin indigo edge lines (the
-## hagoromo's edge treatment, in the suit's indigo) and faint
+## The collar-cloth texture (96x256): cool white with a soft
+## lengthwise shading toward the tip, thin blue edge lines (the
+## hagoromo's edge treatment, in the suit’s water blue) and faint
 ## cross-stripes. Image y runs root (neck) to tip, matching the
 ## strips' v = 0..1.
 func _draw_ribbon() -> Image:
 	var img := Image.create(96, 256, false, Image.FORMAT_RGBA8)
-	var root_c := Color(0.87, 0.82, 0.71)
-	var tip_c := Color(0.79, 0.73, 0.61)
-	var edge := Color(0.31, 0.34, 0.38)
+	var root_c := Color(0.90, 0.92, 0.94)
+	var tip_c := Color(0.80, 0.86, 0.90)
+	var edge := Color(0.47, 0.79, 0.89)
 	for y in 256:
 		var t := float(y) / 255.0
 		var c := root_c.lerp(tip_c, t)
@@ -763,7 +769,7 @@ func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float,
 		"rides_over": floor_a > 0.01})
 
 
-## The cream collar band as cloth: two segmented strips in the
+## The white collar band as cloth: two segmented strips in the
 ## hagoromo's language — same toon material family, procedural cloth
 ## texture, rebuilt every frame with a travelling sine wave and a
 ## velocity lag (see _update_front_ribbons), so the band reads as
@@ -925,7 +931,7 @@ func _build_emblem() -> void:
 	# torso's curve and the obi below it (a centred, more tilted
 	# first version buried its lower third in the torso). The crest
 	# itself is a QuadMesh — guaranteed full 0..1 UVs on its face.
-	var frame := _flat_toon(Color(0.85, 0.80, 0.69), Color(0.9, 0.85, 0.7), 0.2)
+	var frame := _flat_toon(Color(0.83, 0.88, 0.90), Color(0.76, 0.87, 0.94), 0.2)
 	_part(_rig, _box(Vector3(0.29, 0.29, 0.018)), frame, Vector3(0, 0.14, 0.310),
 		Vector3.ONE, Vector3(0.06, 0, 0))
 	var quad := QuadMesh.new()
@@ -1261,7 +1267,7 @@ const FACE_FILES := ["res://faces/face_boy.png", "res://faces/face_girl.png", "r
 
 func _build_face_variants() -> void:
 	_face_variants = [
-		{  # 0: boy — dark brown hair/eyes, gentle smile.
+		{  # 0: boy — blue hair/eyes, gentle smile.
 			"skin": Color(1.0, 0.87, 0.74), "hair": Color(0.16, 0.11, 0.08),
 			"locks": false, "horns": false,
 			"eye_l": Vector2(0.352, 0.650), "eye_r": Vector2(0.660, 0.650),
@@ -1378,6 +1384,7 @@ func _toggle_view() -> void:
 	_body.visible = not _fps
 	if _body.visible:
 		_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)  # Fresh shape on re-show.
+		_antenna.update(0.0, _anim_t, Vector3.ZERO, _float_amt)
 
 
 # --- Blink lid drawing (256x256 canvas, transparent background; drawn
@@ -1548,7 +1555,7 @@ func _build_hagoromo() -> void:
 	hag_mat.set_shader_parameter("tint", Color.WHITE)
 	hag_mat.set_shader_parameter("rim_color", Vector3(0.65, 0.80, 1.0))
 	hag_mat.set_shader_parameter("rim_strength", 0.40)
-	var clasp := _flat_toon(Color(0.43, 0.39, 0.31), Color(0.65, 0.60, 0.49), 0.15)
+	var clasp := _flat_toon(Color(0.30, 0.65, 0.83), Color(0.48, 0.79, 0.91), 0.15)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var mesh := ArrayMesh.new()
@@ -1571,10 +1578,10 @@ func _build_hagoromo() -> void:
 ## (top) to tip, matching the strip's v = 0..1.
 func _draw_hagoromo() -> Image:
 	var img := Image.create(128, 256, false, Image.FORMAT_RGBA8)
-	var root_c := Color(0.36, 0.44, 0.62)
-	var mid_c := Color(0.52, 0.60, 0.72)
-	var tip_c := Color(0.80, 0.85, 0.78)
-	var edge := Color(0.66, 0.36, 0.27)
+	var root_c := Color(0.22, 0.54, 0.78)
+	var mid_c := Color(0.41, 0.76, 0.89)
+	var tip_c := Color(0.76, 0.88, 0.92)
+	var edge := Color(0.17, 0.46, 0.77)
 	for y in 256:
 		var t := float(y) / 255.0
 		var c := root_c.lerp(mid_c, clampf(t * 1.6, 0.0, 1.0))
@@ -1617,8 +1624,9 @@ func _update_hagoromo(delta: float) -> void:
 		return
 	var local_vel := _view_basis.inverse() * velocity
 	var speed := velocity.length()
-	var flutter := 0.75 + clampf(speed / 6.0, 0.0, 1.0) * 0.9
-	var wave_speed := 2.6 + speed * 0.35
+	var flutter := 1.12 + _float_amt * 0.16 + clampf(speed / 6.0, 0.0, 1.0) * 0.37
+	# Integrate frequency so an abrupt stop cannot jump the wave phase.
+	_hag_phase += delta * (2.6 + minf(speed, 7.0) * 0.35)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var rest := Vector3(0.38 * side, -0.62, 0.72).lerp(
@@ -1649,9 +1657,10 @@ func _update_hagoromo(delta: float) -> void:
 			var p := anchor + dir * (HAG_LENGTH * t)
 			p += Vector3.UP * (_float_amt * 0.30 * t * t)
 			p -= Vector3.UP * ((1.0 - _float_amt) * 0.12 * t * t)
-			var w1 := sin(_anim_t * wave_speed - t * 6.5 + phase) * (0.05 + 0.06 * t)
-			var w2 := cos(_anim_t * wave_speed * 0.73 - t * 4.6 + phase * 1.7) * (0.035 + 0.05 * t)
-			p += side_vec * (w1 * flutter) + wave_vec * (w2 * flutter)
+			var w1 := sin(_hag_phase - t * 6.5 + phase) * (0.05 + 0.06 * t)
+			var w2 := cos(_hag_phase * 0.73 - t * 4.6 + phase * 1.7) * (0.035 + 0.05 * t)
+			var free := smoothstep(0.0, 0.45, t)
+			p += (side_vec * w1 + wave_vec * w2) * (flutter * free)
 			pts[j] = p
 		# Build the strip: two verts per row, width tapering to the tip.
 		var verts := PackedVector3Array()
@@ -1696,7 +1705,7 @@ func _update_hagoromo(delta: float) -> void:
 ## on the arm and swings on a damped spring. Excitation comes from
 ## the arm's own angular acceleration (the sleeve lags the arm) and
 ## from the body's local acceleration (the sleeve trails the motion),
-## plus a gentle periodic forcing in zero-G so the sleeves keep
+## plus a gentle periodic forcing even at rest so the sleeves keep
 ## dancing while drifting. No cloth sim — just two springs.
 func _update_sleeves(delta: float) -> void:
 	if _sleeve_l == null or _sleeve_r == null:
@@ -1722,8 +1731,9 @@ func _update_sleeves(delta: float) -> void:
 		var acc := Vector2(
 			-K * ang.x - C * vel.x - arm_acc * 0.040 + local_acc.z * 0.08,
 			-K * ang.y - C * vel.y - local_acc.x * 0.08)
-		acc.x += sin(_anim_t * 1.35 + phase) * 0.55 * _float_amt
-		acc.y += cos(_anim_t * 1.05 + phase * 1.7) * 0.40 * _float_amt
+		var sway := 1.0 + 0.38 * _float_amt + 0.15 * _swing
+		acc.x += sin(_anim_t * 1.85 + phase) * 5.0 * sway
+		acc.y += cos(_anim_t * 1.38 + phase * 1.7) * 3.6 * sway
 		vel += acc * dt
 		ang += vel * dt
 		ang.x = clampf(ang.x, -0.65, 0.65)
@@ -1814,6 +1824,7 @@ func _animate(delta: float) -> void:
 		_update_front_panels()
 		_update_front_ribbons(delta)
 		_skirt.update(_anim_t, _swing, _float_amt, _ribbon_lag)
+		_antenna.update(delta, _anim_t, _body.global_basis.inverse() * velocity, _float_amt)
 
 
 func _unhandled_input(event: InputEvent) -> void:

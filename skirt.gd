@@ -40,12 +40,26 @@ var instance: MeshInstance3D
 static func ribbon_lift(anim_t: float, t: float, phase: float, energy: float) -> float:
 	var lift := sin(anim_t * 2.4 - t * 5.5 + phase) * (0.0030 + 0.0080 * t)
 	lift += sin(anim_t * 3.7 - t * 9.0 + phase * 1.7) * 0.0022 * t
-	return lift * energy
+	return lift * energy * smoothstep(0.0, 0.38, t)
 
 
 ## Same energy mix the collar ribbons use.
 static func ribbon_energy(swing: float, float_amt: float) -> float:
-	return 0.7 + swing * 0.45 + float_amt * 0.9
+	return 1.12 + swing * 0.35 + float_amt * 0.58
+
+
+# One small repeating ripple print for all ten panels. White leaves
+# the water-blue material tint unchanged outside the rings.
+static func water_pattern() -> ImageTexture:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			var d := Vector2(x - 31.5, (y - 46.0) * 1.65).length()
+			var ring := minf(absf(d - 11.0), absf(d - 21.0))
+			var ink := 1.0 - smoothstep(0.7, 2.3, ring)
+			img.set_pixel(x, y, Color.WHITE.lerp(Color(0.67, 0.84, 0.96), ink))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 func build(parent: Node3D, mat: Material) -> void:
@@ -94,11 +108,12 @@ func update(anim_t: float, swing: float, float_amt: float, lag: Vector3) -> void
 			for ci in COLS:
 				var u := float(ci) / (COLS - 1)
 				var phi := (pi + PANEL_GAP * 0.5 + u * (1.0 - PANEL_GAP)) * panel_ang
-				var lift := ribbon_lift(anim_t, t, phase + u * 0.6, energy) * WAVE_GAIN
+				var lift := ribbon_lift(anim_t * 0.82, t, phase + u * 0.6, energy) * WAVE_GAIN
 				lift = maxf(lift, 0.0)  # Troughs rest on the base shell.
 				var dir := Vector3(sin(phi), 0.0, -cos(phi))
 				var pos := dir * (row_r[ri] + lift)
-				pos.y = row_y[ri]
+				# Ground and flight share the same lower limit.
+				pos.y = row_y[ri] + 0.008 * t2 * t * (1.0 + sin(anim_t * 2.1 - 3.0 * phi))
 				pos += lag_h * t2
 				var xz := Vector2(pos.x, pos.z)
 				var min_r := row_min[ri]
