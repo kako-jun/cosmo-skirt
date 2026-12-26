@@ -28,7 +28,7 @@ extends CharacterBody3D
 ## View: TPS by default, V toggles FPS.
 
 # TPS camera (Issue #34). All camera feel lives in these constants.
-const CAM_ARM := 4.0           # m: arm length (never shortened).
+const CAM_ARM := 5.2           # m: arm length (never shortened).
 const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 3x this).
 const CAM_STOP_TIME := 0.06    # s: follow stiffness once the target stops (quick, no long tail).
 const CAM_CLEARANCE := 0.5     # m: min height above the collision shell (final position).
@@ -175,7 +175,7 @@ var _horns: Node3D
 var _face_variants: Array = []
 var _face_idx := 0
 var _eyes_closed := false
-# Boot-sole thrusters (Phase 1.9 world rule: propulsion lives in the
+# Foot thrusters (Phase 1.9 world rule: propulsion lives in the
 # soles, there is no backpack). One shared emissive material for both
 # glow discs; _animate drives its energy.
 var _thruster_mat: StandardMaterial3D
@@ -382,16 +382,16 @@ func _build_body() -> void:
 	# collar, an obi band with an obijime cord, kimono-ish sleeves,
 	# and a hakama-like flare over the legs. Colours are muted
 	# traditional Japanese tones (kusumi / wafuu) — pure white read as
-	# fake. No backpack: propulsion lives in the boot soles (see
+	# fake. No backpack: propulsion lives in the feet (see
 	# _make_leg), and the back carries a square emblem panel instead.
 	# Everything stays low-poly with smooth normals in the shared toon
 	# material (DS FF3 rule).
-	var ai := _flat_toon(Color(0.34, 0.41, 0.58), Color(0.55, 0.70, 1.0), 0.25)  # ai indigo cloth
+	var ai := _flat_toon(Color(0.31, 0.34, 0.38), Color(0.49, 0.54, 0.61), 0.15)  # ai indigo cloth
 	var nezumi := _flat_toon(Color(0.48, 0.51, 0.45), Color(0.6, 0.7, 0.9), 0.22)  # rikyuu-nezumi grey-green
 	var kinari := _flat_toon(Color(0.85, 0.80, 0.69), Color(0.9, 0.85, 0.7), 0.25)  # kinari cream
-	var shu := _flat_toon(Color(0.66, 0.33, 0.24), Color(1.0, 0.6, 0.4), 0.25)  # shu muted vermillion
-	var karashi := _flat_toon(Color(0.74, 0.57, 0.26), Color(1.0, 0.8, 0.45), 0.25)  # karashi mustard
-	var boot_mat := _flat_toon(Color(0.37, 0.30, 0.24), Color(0.7, 0.6, 0.45), 0.22)  # cha brown
+	var obi := _flat_toon(Color(0.33, 0.27, 0.23), Color(0.55, 0.47, 0.42), 0.13)  # dark brown
+	var old_gold := _flat_toon(Color(0.43, 0.39, 0.31), Color(0.65, 0.60, 0.49), 0.15)  # aged gold
+	var skirt_mat := _flat_toon(Color(0.29, 0.32, 0.36), Color(0.52, 0.58, 0.64), 0.12)  # indigo-grey
 
 	_rig = Node3D.new()
 	_body.add_child(_rig)
@@ -402,9 +402,9 @@ func _build_body() -> void:
 	var hakama := CylinderMesh.new()
 	hakama.top_radius = 0.295
 	hakama.bottom_radius = 0.345
-	hakama.height = 0.30
+	hakama.height = 0.25
 	hakama.radial_segments = 16
-	_part(_rig, hakama, nezumi, Vector3(0, -0.27, 0))
+	_part(_rig, hakama, nezumi, Vector3(0, -0.245, 0))
 
 	# --- Kimono front (this pass): two overlapping parametric panels
 	# on the chest (wearer's-left over the right — 左前) and the cream
@@ -413,20 +413,20 @@ func _build_body() -> void:
 	_build_front_panels()
 	_build_front_ribbons()
 	_skirt = Skirt.new()
-	_skirt.build(_rig, shu)  # Waist skirt (Issue #41).
+	_skirt.build(_rig, skirt_mat)  # Waist skirt (Issue #41).
 
-	# --- Obi: a wide vermillion band around the waist, a mustard
+	# --- Obi: a dark brown band around the waist, an aged gold
 	# obijime cord across its middle, and a small flat knot at the back
 	# (below the emblem panel).
-	_part(_rig, _cylinder(0.318, 0.17, 20), shu, Vector3(0, -0.135, 0))
-	_part(_rig, _cylinder(0.326, 0.038, 20), karashi, Vector3(0, -0.135, 0))
-	_part(_rig, _box(Vector3(0.17, 0.12, 0.055)), shu, Vector3(0, -0.135, 0.305),
+	_part(_rig, _cylinder(0.318, 0.17, 20), obi, Vector3(0, -0.135, 0))
+	_part(_rig, _cylinder(0.326, 0.038, 20), old_gold, Vector3(0, -0.135, 0))
+	_part(_rig, _box(Vector3(0.17, 0.12, 0.055)), obi, Vector3(0, -0.135, 0.305),
 		Vector3.ONE, Vector3(0.15, 0, 0))
 
 	# --- Big round helmet in kinari cream (not pure white) ---
 	_part(_rig, _sphere(0.30, 18, 9), kinari, Vector3(0, 0.47, 0))
-	# Helmet base band in mustard.
-	_part(_rig, _cylinder(0.305, 0.07, 20), karashi, Vector3(0, 0.335, 0))
+	# Helmet base band in aged gold.
+	_part(_rig, _cylinder(0.305, 0.07, 20), old_gold, Vector3(0, 0.335, 0))
 	# Cat ears (Issue #43): white rounded cones on top of the helmet, one mesh.
 	_ears_mi = _part(_rig, Ears.make_mesh(), _flat_toon(Ears.COLOR, Ears.RIM, 0.25), Vector3.ZERO)
 
@@ -447,12 +447,12 @@ func _build_body() -> void:
 	visor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	# --- Stubby arms: kimono sleeve, forearm, pointed cone hand ---
-	_arm_l = _make_arm(-1.0, nezumi, ai, shu, kinari, false)
-	_arm_r = _make_arm(1.0, nezumi, ai, shu, kinari, true)
+	_arm_l = _make_arm(-1.0, nezumi, ai, kinari, false)
+	_arm_r = _make_arm(1.0, nezumi, ai, kinari, true)
 
-	# --- Short legs with chunky boots + sole thrusters ---
-	_leg_l = _make_leg(-1.0, nezumi, boot_mat, shu)
-	_leg_r = _make_leg(1.0, nezumi, boot_mat, shu)
+	# --- Pointed feet with recessed thrusters ---
+	_leg_l = _make_leg(-1.0, ai, kinari)
+	_leg_r = _make_leg(1.0, ai, kinari)
 
 	# --- Back emblem panel: the square crest other players read in
 	# TPS. Sits on the upper back, above the obi knot.
@@ -661,7 +661,7 @@ func _update_front_panels() -> void:
 ## makes the diagonal overlap seam read as a real seam. Both panels
 ## tuck behind the obi at the bottom and into the helmet at the top.
 func _build_front_panels() -> void:
-	var ai := _flat_toon(Color(0.34, 0.41, 0.58), Color(0.55, 0.70, 1.0), 0.25)
+	var ai := _flat_toon(Color(0.31, 0.34, 0.38), Color(0.49, 0.54, 0.61), 0.15)
 	var ai_dark := _flat_toon(Color(0.25, 0.31, 0.46), Color(0.48, 0.62, 0.92), 0.22)
 	var under := MeshInstance3D.new()
 	under.mesh = _front_panel_mesh(0.005, 10, 10, 0.315, -0.06, false)
@@ -686,7 +686,7 @@ func _draw_ribbon() -> Image:
 	var img := Image.create(96, 256, false, Image.FORMAT_RGBA8)
 	var root_c := Color(0.87, 0.82, 0.71)
 	var tip_c := Color(0.79, 0.73, 0.61)
-	var edge := Color(0.34, 0.41, 0.58)
+	var edge := Color(0.31, 0.34, 0.38)
 	for y in 256:
 		var t := float(y) / 255.0
 		var c := root_c.lerp(tip_c, t)
@@ -1432,34 +1432,21 @@ func _draw_lid(v: Dictionary) -> ImageTexture:
 	img.flip_y()
 	return ImageTexture.create_from_image(img)
 
-## One stubby arm: shoulder pivot, short capsule arm, accent cuff, and
-## a pointed cone hand — Papi-style (Nobita's Little Star Wars): a
-## simple fingerless polygon cone with the tip pointing down, tipped
-## slightly forward. No round mitten, no fingers.
-## side = -1 left / +1 right. The right hand also holds the digging pick.
-## One stubby arm in the kimono suit: a flared kimono sleeve
-## (grey-green) over the shoulder, an indigo forearm, a vermillion
-## cuff, and a pointed cone hand — Papi-style (Nobita's Little Star
-## Wars): a simple fingerless polygon cone with the tip pointing
-## down, tipped slightly forward. No round mitten, no fingers.
-## side = -1 left / +1 right. The right hand also holds the digging pick.
+## Keep the fingers and wrist ornaments out of the silhouette (#71).
+## The sleeve swings behind the hand, leaving its point visible in TPS.
 func _make_arm(side: float, sleeve_mat: Material, cloth_mat: Material,
-		cuff_mat: Material, hand_mat: Material, with_pick: bool) -> Node3D:
+		hand_mat: Material, with_pick: bool) -> Node3D:
 	var pivot := Node3D.new()
-	pivot.position = Vector3(0.315 * side, 0.17, 0)
-	pivot.rotation.z = 0.30 * side  # Rest pose: hands angle slightly out.
+	pivot.position = Vector3(0.245 * side, 0.165, 0)
+	pivot.rotation.z = 0.35 * side  # Rest pose: hands angle slightly out.
 	_rig.add_child(pivot)
 
-	# Kimono sleeve: a gently flared tube hanging from the shoulder.
-	var sleeve := CylinderMesh.new()
-	sleeve.top_radius = 0.100
-	sleeve.bottom_radius = 0.155
-	sleeve.height = 0.26
-	sleeve.radial_segments = 12
-	_part(pivot, sleeve, sleeve_mat, Vector3(0, -0.11, 0))
+	# The rounded sleeve cap starts inside the torso, so the shoulder
+	# continues the slope of the collar without a flat ledge (#71).
+	_part(pivot, _capsule(0.063, 0.27, 10), sleeve_mat, Vector3(0, -0.115, 0))
 
 	# Furisode (Phase 2.1): a long hanging sleeve bag on its own
-	# pendulum pivot (driven by _update_sleeves). It hangs past the
+	# pendulum pivot (driven by _update_sleeves). It hangs behind the
 	# hand, flattened front-to-back and offset a touch backward, so
 	# the forearm emerges from its front — the dangling furisode
 	# silhouette of a tennyo's robe.
@@ -1467,49 +1454,30 @@ func _make_arm(side: float, sleeve_mat: Material, cloth_mat: Material,
 	slv.position = Vector3(0, -0.16, 0.02)
 	pivot.add_child(slv)
 	var bag := CylinderMesh.new()
-	bag.top_radius = 0.135
-	bag.bottom_radius = 0.165
-	bag.height = 0.38
+	bag.top_radius = 0.055
+	bag.bottom_radius = 0.079
+	bag.height = 0.295
 	bag.radial_segments = 12
-	_part(slv, bag, sleeve_mat, Vector3(0, -0.20, 0.05), Vector3(1.0, 1.0, 0.55))
-	# Cream trim ring at the sleeve's bottom edge.
-	var trim := CylinderMesh.new()
-	trim.top_radius = 0.166
-	trim.bottom_radius = 0.168
-	trim.height = 0.035
-	trim.radial_segments = 12
-	_part(slv, trim, hand_mat, Vector3(0, -0.378, 0.05), Vector3(1.0, 1.0, 0.55))
+	_part(slv, bag, sleeve_mat, Vector3(0, -0.155, 0.05), Vector3(1.0, 1.0, 0.44))
 	if side < 0.0:
 		_sleeve_l = slv
 	else:
 		_sleeve_r = slv
 	# Forearm emerging from the sleeve.
-	_part(pivot, _capsule(0.068, 0.26, 10), cloth_mat, Vector3(0, -0.26, 0))
-	# Cuff ring at the wrist.
-	_part(pivot, _cylinder(0.088, 0.06, 12), cuff_mat, Vector3(0, -0.375, 0))
-	# Pointed polygon hand: flattened cone, tip down-forward.
-	var hand := Node3D.new()
-	hand.position = Vector3(0, -0.435, 0)
-	hand.rotation.x = -0.22
-	pivot.add_child(hand)
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.078
-	cone.bottom_radius = 0.0
-	cone.height = 0.17
-	cone.radial_segments = 10
-	_part(hand, cone, hand_mat, Vector3.ZERO, Vector3(1.0, 1.0, 0.82))
+	_part(pivot, _capsule(0.048, 0.24, 10), cloth_mat, Vector3(0, -0.27, -0.028))
+	_pointed_tip(pivot, hand_mat, Vector3(0, -0.345, -0.028), 0.054, 0.218, 0.22)
 
 	if with_pick:
 		_make_pick(pivot)
 	return pivot
 
 
-## The little digging pick, gripped in the right mitten: brown handle
+## The little digging pick, attached to the right hand: brown handle
 ## angled down-forward, steel head bar with two small cone tips.
 func _make_pick(arm_pivot: Node3D) -> void:
 	var grip := Node3D.new()
-	grip.position = Vector3(0, -0.45, -0.01)
-	grip.rotation.x = 0.85  # Handle tips down-forward out of the fist.
+	grip.position = Vector3(0, -0.414, -0.044)
+	grip.rotation.x = 0.85  # Handle tips down-forward from the hand.
 	arm_pivot.add_child(grip)
 	var wood := _flat_toon(Color(0.45, 0.30, 0.16), Color(0.8, 0.6, 0.35), 0.2)
 	var steel := _flat_toon(Color(0.55, 0.62, 0.72), Color(0.7, 0.85, 1.0), 0.35)
@@ -1525,54 +1493,39 @@ func _make_pick(arm_pivot: Node3D) -> void:
 			Vector3.ONE, Vector3(0, 0, 1.35 * s))
 
 
-## One short leg: hip pivot, stubby capsule leg, and a chunky rounded
-## boot — light body, accent-orange sole and toe cap, unmistakably a foot.
-## One short leg: hip pivot, stubby capsule leg, and a chunky rounded
-## boot — brown body, dark sole, vermillion toe cap, unmistakably a
-## foot. Under the sole sits the thruster (Phase 1.9 world rule:
-## propulsion is in the soles — there is no backpack): a small dark
-## nozzle and a shared emissive glow disc whose energy _animate
-## drives (bright while drifting, ember at rest).
-func _make_leg(side: float, leg_mat: Material, boot_mat: Material, accent: Material) -> Node3D:
-	var pivot := Node3D.new()
-	pivot.position = Vector3(0.135 * side, -0.30, 0)
-	_rig.add_child(pivot)
+## Shared fingerless silhouette. Local -Y runs from the joint to a
+## single point, pitched slightly toward the front of the suit (-Z).
+func _pointed_tip(parent: Node3D, mat: Material, joint: Vector3,
+		radius: float, length_m: float, pitch: float) -> MeshInstance3D:
+	var tip := CylinderMesh.new()
+	tip.top_radius = radius
+	tip.bottom_radius = 0.0
+	tip.height = length_m
+	tip.radial_segments = 10
+	var center := joint + Vector3.DOWN.rotated(Vector3.RIGHT, pitch) * length_m * 0.5
+	return _part(parent, tip, mat, center, Vector3(1.0, 1.0, 0.85), Vector3(pitch, 0, 0))
 
-	_part(pivot, _capsule(0.088, 0.27, 10), leg_mat, Vector3(0, -0.09, 0))
-	var boot := Node3D.new()
-	boot.position = Vector3(0, -0.18, -0.012)
-	pivot.add_child(boot)
-	# Boot body: rounded ellipsoid, long in Z so the toe points forward.
-	_part(boot, _sphere(0.105, 12, 5), boot_mat, Vector3(0, 0.01, 0),
-		Vector3(0.98, 0.66, 1.50))
-	# Dark sole hugging the ground.
-	var sole_mat := _flat_toon(Color(0.20, 0.16, 0.13), Color(0.5, 0.45, 0.35), 0.2)
-	_part(boot, _sphere(0.105, 10, 5), sole_mat, Vector3(0, -0.048, 0),
-		Vector3(1.0, 0.30, 1.52))
-	# Accent toe cap over the front of the boot.
-	_part(boot, _sphere(0.10, 10, 5), accent, Vector3(0, 0.005, -0.103),
-		Vector3(0.95, 0.60, 0.62))
-	# Sole thruster: nozzle + glow disc, tucked just under the sole so
-	# its bottom lands flush with the avatar's ground plane.
-	var nozzle := CylinderMesh.new()
-	nozzle.top_radius = 0.034
-	nozzle.bottom_radius = 0.058
-	nozzle.height = 0.034
-	nozzle.radial_segments = 10
-	var nozzle_mat := _flat_toon(Color(0.15, 0.15, 0.18), Color(0.5, 0.6, 0.8), 0.3)
-	_part(boot, nozzle, nozzle_mat, Vector3(0, -0.096, 0))
+
+# Lift the suit, but offset the hips by the same amount to keep the
+# feet planted and the camera and physics capsule unchanged (#71).
+const SUIT_LIFT := 0.10
+
+## The tip reaches the capsule floor at rest. A small inset light on
+## the heel keeps the thrust visible from behind without a bulky sole.
+func _make_leg(side: float, leg_mat: Material, foot_mat: Material) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.position = Vector3(0.145 * side, -0.30 - SUIT_LIFT, 0)
+	_rig.add_child(pivot)
+	_part(pivot, _capsule(0.055, 0.19, 10), leg_mat, Vector3(0, -0.062, 0))
+	var foot := _pointed_tip(pivot, foot_mat, Vector3(0, -0.114, 0), 0.063, 0.201, 0.39)
 	if _thruster_mat == null:
 		_thruster_mat = StandardMaterial3D.new()
 		_thruster_mat.albedo_color = Color(0.10, 0.25, 0.30)
 		_thruster_mat.emission_enabled = true
 		_thruster_mat.emission = Color(0.45, 0.90, 1.0)
 		_thruster_mat.emission_energy_multiplier = 0.4
-	var glow := CylinderMesh.new()
-	glow.top_radius = 0.040
-	glow.bottom_radius = 0.040
-	glow.height = 0.012
-	glow.radial_segments = 10
-	_part(boot, glow, _thruster_mat, Vector3(0, -0.116, 0))
+	_part(foot, _sphere(0.022, 8, 4), _thruster_mat, Vector3(0, 0.039, 0.041),
+		Vector3(0.85, 1.25, 0.45), Vector3(0.30, 0, 0))
 	return pivot
 
 
@@ -1595,7 +1548,7 @@ func _build_hagoromo() -> void:
 	hag_mat.set_shader_parameter("tint", Color.WHITE)
 	hag_mat.set_shader_parameter("rim_color", Vector3(0.65, 0.80, 1.0))
 	hag_mat.set_shader_parameter("rim_strength", 0.40)
-	var clasp := _flat_toon(Color(0.74, 0.57, 0.26), Color(1.0, 0.8, 0.45), 0.3)
+	var clasp := _flat_toon(Color(0.43, 0.39, 0.31), Color(0.65, 0.60, 0.49), 0.15)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var mesh := ArrayMesh.new()
@@ -1808,7 +1761,7 @@ func _animate(delta: float) -> void:
 	var bob := sin(_anim_t * 2.2) * 0.020 * idle
 	bob += sin(_stride_phase * 2.0) * 0.012 * _swing
 	bob += sin(_anim_t * 1.4) * 0.010 * _float_amt
-	_rig.position.y = bob
+	_rig.position.y = SUIT_LIFT + bob
 	var sq := 1.0 + sin(_anim_t * 2.2 + 0.7) * 0.022 * idle
 	_rig.scale = Vector3(2.0 - sq, sq, 2.0 - sq)
 	_rig.rotation.x = -_swing * 0.07  # Slight lean into the walk.
@@ -1821,11 +1774,11 @@ func _animate(delta: float) -> void:
 	_leg_l.rotation.x = -s * 0.85
 	_leg_r.rotation.x = s * 0.85
 	# Rest pose: arms hang slightly outward; in zero-G they float open.
-	var open := 0.30 + 0.38 * _float_amt
+	var open := 0.35 + 0.33 * _float_amt
 	_arm_l.rotation.z = -open
 	_arm_r.rotation.z = open
 
-	# Boot-sole thrusters: bright while drifting (brighter with
+	# Foot thrusters: bright while drifting (brighter with
 	# speed), a faint ember on the ground or at rest.
 	if _thruster_mat != null:
 		var target_e := 0.25 + _dash_flash * 2.0
@@ -2462,8 +2415,8 @@ func _cam_orbit_offset(eye: Vector3) -> Vector3:
 		var hi := 1.2
 		var emin := lo
 		if _cam_clearance(eye, u, upf, lo) < CAM_CLEARANCE:
-			# 12 steps: the elevation floor is resolved to ~0.0014 rad (~5 mm
-			# at the 3.4 m arm), so no visible stair-stepping.
+			# 12 steps: the elevation floor is resolved to ~0.00065 rad (~3.4 mm
+			# at the 5.2 m arm), so no visible stair-stepping.
 			for i in 12:
 				var mid := 0.5 * (lo + hi)
 				if _cam_clearance(eye, u, upf, mid) < CAM_CLEARANCE:

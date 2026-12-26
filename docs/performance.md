@@ -11,7 +11,7 @@ The target is 60 fps on phones in the browser. The measurements behind these cho
 ## Budget (measured 2026-12-13; the avatar has grown since)
 
 - Whole scene static: **27,200 triangles / ~26 mesh draw calls** (shell 13,782; CSG body 2,258; pebbles 6,160 in 1 draw; debris 1,260 in 1 draw; moss 1,728; avatar ~2,000 at that time). The engine's Performance monitors under real rendering read 25,814 primitives / 51 draw calls per frame at 1280x720.
-- Avatar: 5,406 triangles as measured 2026-12-13 (scene about 30 k), plus about 500 triangles / 8 draw calls for hagoromo and sleeves; the skirt is 1 draw call (~0.19 ms CPU per frame natively); cat ears 112 triangles, 1 draw call; uchumushi 70 motes, 2 draw calls.
+- Avatar: 5,406 triangles as measured 2026-12-13 (scene about 30 k), plus about 500 triangles / 8 draw calls for hagoromo and sleeves; the skirt is 1 draw call (~0.19 ms CPU per frame natively); cat ears 112 triangles, 1 draw call; uchumushi 35 motes, 2 draw calls.
 - Sky: about 4 fbm evaluations plus hash star layers per pixel. Galaxies are gated by an angular test, so only pixels inside a disc pay for noise; the extra giant-nebula blob reuses the already-computed fields.
 - Per-frame CPU for cloth (hagoromo, collar strips, skirt) stops while the body is hidden (FPS).
 - Benchmarks: `tools_shots/bench_skirt.tscn`, `tools_shots/bench_kimono.tscn`.

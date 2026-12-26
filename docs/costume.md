@@ -6,11 +6,11 @@ The shared toon shader converts tangent-space normals only for UV-mapped world m
 
 ## Body
 
-- **Proportions**: big round helmet, small round torso, stubby arms and legs. Hands are pointed cone hands (Papi-style, from Nobita's Little Star Wars), no round mittens. Feet are chunky rounded boots with an accent-orange sole and toe cap. The right hand holds a small digging pick.
-- **Palette**: muted traditional Japanese tones: indigo (藍) torso, grey-green (利休鼠) sleeves and hakama-like flare, cream (生成り) helmet and under-collar, muted vermillion (朱) obi with a mustard (芥子) obijime cord and a small back knot, brown boots.
+- **Proportions**: big round helmet, small round torso, stubby arms and legs. The fingerless hands and feet taper to single cream points (#71). The right hand holds a small digging pick.
+- **Palette**: muted traditional Japanese tones: grey indigo (灰藍) torso, grey-green (利休鼠) sleeves and hakama-like flare, cream (生成り) helmet and under-collar, dark brown (焦茶) obi with an aged gold (古金) collar ring and obijime cord and a small back knot, an indigo-grey skirt and cream extremities.
 - **Life**: procedural idle bob and soft squash, arm/leg swing in opposite phase (stride driven by actual speed), a floaty open-arm pose in zero-G, a slight lean into walks. All exponential/delta-driven, frame-rate independent. The capsule and the body visuals stand on the true surface up, facing the view's yaw with no look-pitch tilt.
 - **Follow light**: a soft helmet-lamp omni (energy 0.55, range 4.5 m, warm white, no shadows) follows the helmet every frame (top-level, so it works in FPS). Measured in the room interior: wall mean luminance +5.4 % vs lamp off, 0 % blown pixels.
-- **No backpack, propulsion in the soles**: each boot sole carries a small dark nozzle and a cyan glow disc on one shared emissive material; `_animate` drives the glow (brighter the faster you drift, a faint ember at rest).
+- **No backpack, propulsion in the soles**: each pointed foot carries a recessed cyan heel light on one shared emissive material; `_animate` drives the glow (brighter the faster you drift, a faint ember at rest).
 - **Back emblem**: a square crest panel (cream frame plate + unshaded QuadMesh) on the back, default crest drawn procedurally (indigo roundel with a cream four-point star over pleat stripes in cream / vermillion / tea-green / mustard, on a cream field with a double indigo frame). Replace it by dropping a PNG at `res://emblem.png` or calling `set_emblem_texture()`.
 
 ## Face and mask
@@ -34,12 +34,12 @@ The shared toon shader converts tangent-space normals only for UV-mapped world m
 Light approximation only: no cloth physics, just parametric curves and damped springs, frame-rate independent.
 
 - **Hagoromo ribbons**: two 1.15 m ribbon strips from clasps at the shoulders, each an `ArrayMesh` strip (18 segments x 2 vertices = 36 triangles) rebuilt every frame in `_update_hagoromo`. A smoothed trail direction chases a target built from the rest pose and the body's velocity (ribbons stream against the motion; the chase rate rises with speed), plus an upward curl growing with t^2 in zero-G, a downward sag on the ground, and two travelling sine waves on perpendicular axes. Procedural 128x256 texture: indigo to pale aqua-cream gradient, soft cross-stripes, muted vermillion edge lines, tiny kinari sparkles; toon shader double-sided.
-- **Furisode sleeves**: each arm has a long hanging sleeve bag (flattened tapered cylinder + cream trim ring) on its own pendulum pivot, driven in `_update_sleeves` by two damped springs (K=55, C=5, angles clamped +-0.65 rad) excited by the arm's angular acceleration, the body's local acceleration and a gentle periodic forcing in zero-G.
-- Cost: about 500 triangles and 8 draw calls; per frame two 38-vertex strip rebuilds and two spring integrations.
+- **Furisode sleeves**: the arm pivots sit 0.245 m either side of centre. Rounded sleeve caps emerge from inside the torso, with a long hanging sleeve bag (slim flattened tapered cylinder behind the forearm) on its own pendulum pivot, driven in `_update_sleeves` by two damped springs (K=55, C=5, angles clamped +-0.65 rad) excited by the arm's angular acceleration, the body's local acceleration and a gentle periodic forcing in zero-G.
+- Cost: two fewer trim meshes after #71; per frame two 38-vertex strip rebuilds and two spring integrations.
 
 ## Waist skirt (`skirt.gd`)
 
-The game's motif, worn by everyone. One ring of `PANELS` = 10 vermillion cloth panels (`COLS` 3 x `ROWS` 5) flaring over the hakama, a single `ArrayMesh` (1 draw call) rebuilt each frame while the body is visible. It flutters like the collar ribbons: `Skirt.ribbon_lift()` is the shared travelling-sine function (the collar strips call it too), stronger with walking / zero-G, with the same velocity lag; wave troughs rest on the base shell. Shape, length, panel count, flare and flutter are named constants at the top of `skirt.gd` (`HEM_FLARE`, `WAVE_GAIN`, `LAG_MAX`, `FLOAT_LIFT`, ...). Cost ~0.19 ms CPU per frame natively (`tools_shots/bench_skirt.tscn`).
+The game's motif, worn by everyone. One ring of `PANELS` = 10 muted indigo-grey cloth panels (`COLS` 3 x `ROWS` 5) flaring over the hakama, a single `ArrayMesh` (1 draw call) rebuilt each frame while the body is visible. The hem sits at -0.42 m in rig space (0.305 m below the waist) and rises at most 0.035 m in zero-G. The suit sits 0.10 m higher on the legs to show the points below the hem while keeping foot contact and the collision capsule unchanged. It flutters like the collar ribbons: `Skirt.ribbon_lift()` is the shared travelling-sine function (the collar strips call it too), stronger with walking / zero-G, with the same velocity lag; wave troughs rest on the base shell. Shape, length, panel count, flare and flutter are named constants at the top of `skirt.gd` (`HEM_FLARE`, `WAVE_GAIN`, `LAG_MAX`, `FLOAT_LIFT`, ...). Cost ~0.19 ms CPU per frame natively (`tools_shots/bench_skirt.tscn`).
 
 ## Cat ears (`ears.gd`)
 

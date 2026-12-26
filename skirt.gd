@@ -14,21 +14,21 @@ const PANELS := 10             # Panels around the waist.
 const COLS := 3                # Columns per panel (>=3 keeps the chord off the hakama).
 const ROWS := 5                # Rows from waist to hem.
 const WAIST_Y := -0.115        # Rig-space height of the waist edge.
-const HEM_Y := -0.32           # Rest height of the hem (hakama peeks out below; boots start ~ -0.48).
-const HEM_FLARE := 0.095       # Extra radius at the hem beyond the hakama surface.
+const HEM_Y := -0.42          # Below the hakama, leaving the pointed feet visible.
+const HEM_FLARE := 0.043       # Extra radius at the hem beyond the hakama surface.
 const FLARE_CURVE := 1.35      # >1 keeps the top snug and flares toward the hem.
 const CLEARANCE := 0.018       # Gap kept above the hakama surface (radial).
-const PANEL_GAP := 0.06        # Fraction of a panel's angle left open between panels.
-const WAVE_GAIN := 7.0         # Wave strength vs the collar ribbon's (hem is far larger).
+const PANEL_GAP := 0.025        # Fraction of a panel's angle left open between panels.
+const WAVE_GAIN := 3.5         # Wave strength vs the collar ribbon's (hem is far larger).
 const LAG_GAIN := 0.9          # How much the velocity lag drags the hem.
 const LAG_MAX := 0.10          # Max hem displacement from the lag (metres).
-const FLOAT_LIFT := 0.07       # Hem rise in zero-G (the skirt floats up).
+const FLOAT_LIFT := 0.035       # Hem rise in zero-G (the skirt floats up).
 const FLOAT_FLARE := 0.05      # Extra flare in zero-G.
 const PHASE_PER_PANEL := 0.9   # Wave phase offset between neighbouring panels.
 const HAKAMA_TOP_R := 0.295    # Mirrors the hakama mesh in player.gd.
 const HAKAMA_BOT_R := 0.345
 const HAKAMA_TOP_Y := -0.12
-const HAKAMA_BOT_Y := -0.42
+const HAKAMA_BOT_Y := -0.37
 
 var mesh := ArrayMesh.new()
 var instance: MeshInstance3D
