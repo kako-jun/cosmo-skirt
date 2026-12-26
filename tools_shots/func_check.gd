@@ -170,11 +170,11 @@ func _run() -> void:
 	print("FUNC mask: present=", mask_mi != null, " verts=", mask_verts)
 
 	# --- Chin framing (Phase 2.5): the mask hole's bottom edge must
-	# be pulled in to ~39.5 deg of polar angle (vs 44.3 at the top),
+	# be pulled in to 45 deg of polar angle (vs 50 at the top),
 	# and each variant's face patch / lid must carry its pitch.
 	if mask_mi != null and mask_mi.mesh != null:
 		var mv := (mask_mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
-		var axis := Vector3(0.0, sin(deg_to_rad(13.0)), -cos(deg_to_rad(13.0)))
+		var axis := Vector3.FORWARD
 		var u := Vector3.RIGHT
 		var w := axis.cross(u).normalized()
 		var edge_bottom := 999.0
