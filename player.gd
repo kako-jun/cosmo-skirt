@@ -168,7 +168,6 @@ var _face_mat: StandardMaterial3D
 var _face_patch: MeshInstance3D
 var _lid_mat: StandardMaterial3D
 var _lid: MeshInstance3D
-var _skin_mat: ShaderMaterial
 var _hair_mat: ShaderMaterial
 var _locks: Node3D
 var _horns: Node3D
@@ -431,12 +430,10 @@ func _build_body() -> void:
 
 	# --- Big round helmet in cool white (not pure white) ---
 	_part(_rig, _sphere(0.30, 18, 9), kinari, Vector3(0, 0.47, 0))
-	# Helmet base band in muted blue.
-	_part(_rig, _cylinder(0.305, 0.07, 20), ai, Vector3(0, 0.335, 0))
 	# Cat ears (Issue #43): white rounded cones on top of the helmet, one mesh.
 	_ears_mi = _part(_rig, Ears.make_mesh(), _flat_toon(Ears.COLOR, Ears.RIM, 0.25), Vector3.ZERO)
 
-	# --- The face inside the helmet (see _build_face): a skin head with
+	# --- The face inside the helmet (see _build_face): a dark backing with
 	# an illustrated chibi face, hair and variant extras, sitting in a
 	# dark socket so the helmet reads as an open bubble helmet.
 	_build_face()
@@ -692,7 +689,7 @@ func _draw_ribbon() -> Image:
 	var img := Image.create(96, 256, false, Image.FORMAT_RGBA8)
 	var root_c := Color(0.90, 0.92, 0.94)
 	var tip_c := Color(0.80, 0.86, 0.90)
-	var edge := Color(0.35, 0.47, 0.60)
+	var edge := Color(0.74, 0.83, 0.88)
 	for y in 256:
 		var t := float(y) / 255.0
 		var c := root_c.lerp(tip_c, t)
@@ -702,7 +699,7 @@ func _draw_ribbon() -> Image:
 		for x in 96:
 			var cc := c
 			if x < 3 or x > 92:
-				cc = edge
+				cc = c.lerp(edge, smoothstep(0.30, 0.55, t))
 			img.set_pixel(x, y, cc)
 	return img
 
@@ -804,9 +801,9 @@ func _build_front_ribbons() -> void:
 	main_ctrl.append(Vector3(_seam_phi(-0.03) - 6.0, -0.03, 0.0185))
 	main_ctrl.append(Vector3(_seam_phi(-0.055) - 5.0, -0.055, 0.0155))
 	# Main strip rides the over panel (offset 0.016): floor is the
-	# panel + 0.0025 clearance, easing down at the tip, where a
+	# panel + 0.006 clearance, easing down at the tip, where a
 	# ceiling just under the panel keeps the tuck tucked.
-	_make_ribbon(main_ctrl, 0.0, rib_mat, 0.062, 0.0185, 0.0138, 0.0155, 0.82, 0.030)
+	_make_ribbon(main_ctrl, 0.0, rib_mat, 0.062, 0.022, 0.0138, 0.0155, 0.82, 0.030)
 	var sub_ctrl: Array = [
 		Vector3(21.0, 0.312, 0.0105),
 		Vector3(14.0, 0.282, 0.0105),
@@ -1007,32 +1004,26 @@ func _draw_emblem() -> Image:
 	return img
 
 
-## Build the face assembly inside the helmet: dark socket, skin head,
+## Build the face assembly inside the helmet: dark socket,
 ## hair cap, variant extras (girl's side locks, monster's horns), and
 ## the curved face patch carrying the illustrated face texture.
 func _build_face() -> void:
-	_skin_mat = _flat_toon(Color(1.0, 0.84, 0.68), Color(1.0, 0.75, 0.60), 0.2)
 	_hair_mat = _flat_toon(Color(0.30, 0.19, 0.11), Color(0.7, 0.5, 0.35), 0.2)
 
-	# Dark socket behind the head: fills the gap between the head and
-	# the helmet shell so the opening reads as shadowed depth.
-	var socket_mat := _flat_toon(Color(0.05, 0.06, 0.10), Color(0.3, 0.4, 0.6), 0.15)
-	_part(_rig, _sphere(0.228, 14, 7), socket_mat, Vector3(0, 0.475, -0.108))
+	# The illustration supplies the skin. A dark backing behind its
+	# transparent jaw margin keeps the shell from showing through (#75).
+	var socket_mat := _flat_toon(Color(0.03, 0.035, 0.05), Color(0.3, 0.4, 0.6), 0.08)
+	_part(_rig, _sphere(0.207, 20, 12), socket_mat, FACE_CENTER)
 
-	# Skin head.
-	_part(_rig, _sphere(0.21, 18, 9), _skin_mat, FACE_CENTER)
-
-	# Hair cap over the top/back of the head; its front edge forms the
-	# hairline just above the face patch.
-	_part(_rig, _sphere(0.218, 16, 8), _hair_mat, Vector3(0, 0.505, -0.115),
-		Vector3(1.0, 0.94, 1.0))
+	# Keep hair inside the mask's inner radius even at the crown.
+	_part(_rig, _sphere(0.202, 20, 12), _hair_mat, FACE_CENTER + Vector3.UP * 0.012)
 
 	# Girl variant extras: hair locks down both sides of the face.
 	_locks = Node3D.new()
 	_rig.add_child(_locks)
 	for s in [-1.0, 1.0]:
-		_part(_locks, _capsule(0.045, 0.17, 8), _hair_mat,
-			Vector3(0.195 * s, 0.415, -0.205))
+		_part(_locks, _capsule(0.017, 0.094, 8), _hair_mat,
+			Vector3(0.141 * s, 0.44, -0.247))
 
 	# Monster variant extras: two little horns at the top of the window.
 	_horns = Node3D.new()
@@ -1084,31 +1075,9 @@ func _build_face() -> void:
 	set_face_variant(0)
 
 
-## The black mask frame: an opaque spherical annulus centred on
-## FACE_CENTER, its hole axis tilted to the face's centre (elevation
-## +13 deg). The hole (angular radius ~45 deg) frames the face; the
-## disc runs out to 83 deg, where its rim dives into the helmet
-## shell, so the composition reads helmet -> black circular frame
-## -> face through the round hole. A short lip steps back from the
-## hole's edge so the opening has a finished thickness. The frame
-## covers the dark socket everywhere around the face — the old "face
-## floating in the bubble, socket diamonds peeking at the jaw sides"
-## read is gone. The transparent visor still floats over it.
-##
-## Chin framing (Phase 2.5): the Issue #2 framing let the whole
-## face show, bangs to chin — but a real mask opening should cut
-## the face off before the jaw: the chin line of the illustration
-## was visible inside the hole, which reads wrong. So the hole's
-## edge now dips inward around its bottom (polar radius 44.3 ->
-## 39.5 deg at the bottom centre, blended by the direction's
-## downward component) and each face variant is pitched a few
-## degrees on its patch (see "pitch_down" in _build_face_variants),
-## tuned from the measured textures: every variant's jaw outline
-## lands at least ~2 deg behind the frame all along the bottom,
-## while every mouth stays at least ~2.5 deg inside the opening.
-## How far the mask hole's lower edge pulls in at the bottom centre
-## (deg of polar angle), hiding the jaw line behind the frame.
-const MASK_LIP_DEG := 4.8
+## Centre the opening on the helmet's forward axis. Its thin lower
+## lip leaves the newly lowered illustrations room for the chin (#75).
+const MASK_LIP_DEG := 5.0
 
 
 func _build_mask() -> void:
@@ -1122,14 +1091,14 @@ func _build_mask() -> void:
 
 
 func _make_mask_mesh() -> ArrayMesh:
-	var axis := Vector3(0.0, sin(deg_to_rad(13.0)), -cos(deg_to_rad(13.0)))
+	var axis := Vector3.FORWARD
 	var u := Vector3.RIGHT
 	var v := axis.cross(u).normalized()
 	# (polar angle deg from the hole axis, shell radius): a short lip
 	# stepping back from the hole's edge first, then the disc running
 	# outward, its rim radius easing back so it tucks into the shell.
 	var rings: Array = [
-		[44.3, 0.2185], [45.2, 0.2215], [54.0, 0.2215],
+		[50.0, 0.2185], [50.9, 0.2215], [54.0, 0.2215],
 		[64.0, 0.2210], [74.0, 0.2195], [83.0, 0.2160],
 	]
 	var segs := 40
@@ -1144,7 +1113,7 @@ func _make_mask_mesh() -> ArrayMesh:
 			# Chin lip: v points down-forward, so sin(ph) is the ring
 			# direction's downward component. Around the bottom of the
 			# hole the two edge rings pull in by up to MASK_LIP_DEG,
-			# raising the frame's lower edge over the jaw line; the
+			# softly rounding the lower edge; the
 			# outer rings keep their base angles, so the frame simply
 			# reads thicker across its chin, like a mask's chin guard.
 			var lip := smoothstep(0.64, 0.94, sin(ph)) * MASK_LIP_DEG
@@ -1176,29 +1145,19 @@ func _make_mask_mesh() -> ArrayMesh:
 	return mesh
 
 
-## Curved patch matching the head sphere (radius 0.2135 around
-## FACE_CENTER), spanning the front of the face. UVs map the drawn
-## face texture: u across the azimuth (-60..60 deg), v up the
-## elevation (-34..64 deg). Issue #2: the span was widened and
-## shifted up (from -50..50 / -36..40) and the face textures
-## re-cropped per variant, so the illustrated face fills the
-## visor's dark round window instead of floating small in its
-## middle: the bangs sit just under the shell rim. (Phase 2.5:
-## the chin end of the span is deliberately covered by the mask
-## frame's raised lower lip — see _build_mask and "pitch_down".)
-## The patch corners reach past the rim and are clipped by the
-## shell, which is intended: only hair lives out there.
+## Face and lid use identical angular coverage so they enlarge together.
+## The projected eyes stay sharp without resizing the source PNGs.
 func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
-	var az_steps := 14
-	var el_steps := 10
-	var az0 := deg_to_rad(-60.0)
-	var az1 := deg_to_rad(60.0)
-	var el0 := deg_to_rad(-34.0)
-	var el1 := deg_to_rad(64.0)
+	var az_steps := 18
+	var el_steps := 14
+	var az0 := deg_to_rad(-70.0)
+	var az1 := deg_to_rad(70.0)
+	var el0 := deg_to_rad(-45.0)
+	var el1 := deg_to_rad(71.0)
 	var r := radius
 	# Soft contact shadow under the visor rim. Bake it into both the
 	# illustration and its blink overlay, with no per-frame work.
-	var rim_axis := Vector3.FORWARD.rotated(Vector3.RIGHT, deg_to_rad(13.0))
+	var rim_axis := Vector3.FORWARD
 	var colors := PackedColorArray()
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -1212,7 +1171,7 @@ func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 			verts.append(dir * r)
 			normals.append(dir)
 			uvs.append(Vector2(float(i) / az_steps, float(j) / el_steps))
-			var shade := smoothstep(28.0, 46.0, rad_to_deg(dir.angle_to(rim_axis)))
+			var shade := smoothstep(33.0, 51.0, rad_to_deg(dir.angle_to(rim_axis)))
 			colors.append(Color.WHITE.lerp(Color(0.64, 0.67, 0.76), shade))
 	for j in el_steps:
 		for i in az_steps:
@@ -1239,7 +1198,7 @@ func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 ## in faces/face_*.png (magenta-keyed to transparency, pre-flipped to
 ## the patch's sampling convention). Only the central face shows
 ## through the visor; each variant also carries skin/hair tints for the
-## 3D head underneath, toggleable side locks (girl) / horns (monster),
+## blink and hair cap, toggleable side locks (girl) / horns (monster),
 ## and a blink-lid texture whose arcs sit on that variant's eye band.
 ## Eye centres below are fractions of the illustration canvas,
 ## measured on the generated art and re-mapped into the Issue #2
@@ -1248,42 +1207,30 @@ func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 ## the bangs->chin span now sits at ~80-89% of the canvas height.
 ## lid_scale = 1/crop-side keeps the blink wash sized to the eyes).
 ##
-## pitch_down (Phase 2.5) pitches the patch (and the lid with it)
-## around FACE_CENTER, moving the painted face down on its sphere
-## by that many degrees (negative = up). It is tuned per variant
-## from the measured jaw / mouth rows of each texture (canvas
-## fraction t -> patch elevation -34 + 98 * (1 - t) deg; angular
-## distance measured from the mask hole axis at +13 deg):
-##   boy:     chin t=0.926 (dist 39.7), mouth t=0.816 (29.0)
-##   girl:    chin t=0.910 (dist 38.2), mouth t=0.838 (31.1)
-##   monster: chin t=0.998 (dist 46.8), mouth t=0.914 (38.6)
-## Boy and girl pitch down so their chins sink behind the frame's
-## raised lower lip (edge at 39.5 deg at the bottom centre);
-## monster's face is cropped larger — its chin is already covered
-## but its mouth rides low, so it pitches up to keep the mouth
-## comfortably inside the opening.
+## Each eye band lands near -11 deg. Chin elevations are about -43,
+## -43 and -45 deg, at or just above the -45 deg opening edge (#75).
 const FACE_FILES := ["res://faces/face_boy.png", "res://faces/face_girl.png", "res://faces/face_monster.png"]
 
 
 func _build_face_variants() -> void:
 	_face_variants = [
-		{  # 0: boy — blue hair/eyes, gentle smile.
+		{  # 0: boy — brown hair/eyes, gentle smile.
 			"skin": Color(1.0, 0.87, 0.74), "hair": Color(0.16, 0.11, 0.08),
 			"locks": false, "horns": false,
 			"eye_l": Vector2(0.352, 0.650), "eye_r": Vector2(0.660, 0.650),
-			"lid_scale": 1.0, "pitch_down": 3.0,
+			"lid_scale": 1.0, "pitch_down": 7.0,
 		},
 		{  # 1: girl — chestnut hair, lashes, open smile, side locks.
 			"skin": Color(1.0, 0.88, 0.76), "hair": Color(0.48, 0.27, 0.14),
 			"locks": true, "horns": false,
 			"eye_l": Vector2(0.333, 0.624), "eye_r": Vector2(0.680, 0.624),
-			"lid_scale": 1.111, "pitch_down": 3.5,
+			"lid_scale": 1.111, "pitch_down": 9.0,
 		},
 		{  # 2: monster — mint skin, teal hair, purple eyes, horns.
 			"skin": Color(0.66, 0.95, 0.80), "hair": Color(0.24, 0.62, 0.57),
 			"locks": false, "horns": true,
 			"eye_l": Vector2(0.309, 0.722), "eye_r": Vector2(0.691, 0.722),
-			"lid_scale": 1.151, "pitch_down": -2.0,
+			"lid_scale": 1.151, "pitch_down": 0.0,
 		},
 	]
 	for i in _face_variants.size():
@@ -1306,7 +1253,6 @@ func set_face_variant(idx: int) -> void:
 		return
 	_face_idx = wrapi(idx, 0, _face_variants.size())
 	var v: Dictionary = _face_variants[_face_idx]
-	_skin_mat.set_shader_parameter("tint", v["skin"])
 	_hair_mat.set_shader_parameter("tint", v["hair"])
 	_face_mat.albedo_texture = v["tex"]
 	_lid_mat.albedo_texture = v["lid"]
@@ -1396,12 +1342,15 @@ func _px(img: Image, x: int, y: int, c: Color) -> void:
 		img.set_pixel(x, y, c)
 
 
-func _fill_ellipse(img: Image, cx: int, cy: int, rx: int, ry: int, c: Color) -> void:
-	for y in range(cy - ry, cy + ry + 1):
-		for x in range(cx - rx, cx + rx + 1):
-			var d := Vector2(float(x - cx) / float(rx), float(y - cy) / float(ry))
-			if d.length() <= 1.0:
-				_px(img, x, y, c)
+func _lid_patch(img: Image, cx: int, cy: int, scale: float, skin: Color) -> void:
+	# Keep the iris and highlights opaque. Feather only the outer margin.
+	var margin := ceili(32.0 * scale)
+	for y in range(cy - margin, cy + margin + 1):
+		for x in range(cx - margin, cx + margin + 1):
+			var d := Vector2((x - cx) / 26.0, (y - cy + 1) / 25.0).length() / scale
+			if d < 1.22:
+				skin.a = 1.0 - smoothstep(1.0, 1.22, d)
+				_px(img, x, y, skin)
 
 
 func _closed_eye(img: Image, cx: int, cy: int, col: Color, half_w := 13.0) -> void:
@@ -1414,28 +1363,19 @@ func _closed_eye(img: Image, cx: int, cy: int, col: Color, half_w := 13.0) -> vo
 			_px(img, x, y + k, col)
 
 
-## Lid texture for one variant: a near-opaque wash in the variant's
-## skin colour over the whole eye band, with a dark closed-eye arc at
-## each eye centre. Shown for 0.16 s per blink, over the open face.
+## Two separate lids in illustration space. Colours sampled at the
+## bridge of the nose in the original art, before visor tint.
 func _draw_lid(v: Dictionary) -> ImageTexture:
 	var img := Image.create(256, 256, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var skin: Color = v["skin"]
-	var wash := Color(skin.r, skin.g, skin.b, 0.96)
-	var el: Vector2 = v["eye_l"]
-	var er: Vector2 = v["eye_r"]
-	# Issue #2: the re-crop zoomed the face inside the canvas, so the
-	# wash ellipses and closed-eye arcs scale with the same factor or
-	# they would shrink relative to the (now larger) eyes.
+	img.fill(Color.TRANSPARENT)
+	var skin := Color(0.62, 0.95, 0.785) if v["horns"] else Color(1.0, 0.92, 0.885)
 	var ls: float = v.get("lid_scale", 1.0)
-	var mid_y := int((el.y + er.y) * 0.5 * 256.0)
-	# One wide wash covering both eyes and their highlights.
-	_fill_ellipse(img, 128, mid_y, int(100 * ls), int(34 * ls), wash)
-	# A second, tighter wash per eye for full coverage of the iris.
-	_fill_ellipse(img, int(el.x * 256.0), int(el.y * 256.0), int(34 * ls), int(30 * ls), wash)
-	_fill_ellipse(img, int(er.x * 256.0), int(er.y * 256.0), int(34 * ls), int(30 * ls), wash)
-	_closed_eye(img, int(el.x * 256.0), int(el.y * 256.0), Color(0.10, 0.06, 0.05), 13.0 * ls)
-	_closed_eye(img, int(er.x * 256.0), int(er.y * 256.0), Color(0.10, 0.06, 0.05), 13.0 * ls)
+	for key in ["eye_l", "eye_r"]:
+		var eye: Vector2 = v[key]
+		var cx := roundi(eye.x * 256.0)
+		var cy := roundi(eye.y * 256.0)
+		_lid_patch(img, cx, cy, ls, skin)
+		_closed_eye(img, cx, cy, Color(0.10, 0.06, 0.05), 13.0 * ls)
 	img.flip_y()
 	return ImageTexture.create_from_image(img)
 
