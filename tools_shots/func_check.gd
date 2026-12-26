@@ -150,12 +150,16 @@ func _run() -> void:
 	var ribbons: Array = _player.get("_ribbon_meshes")
 	print("FUNC front: panels=", panels.size(), " ribbons=", ribbons.size())
 	if ribbons.size() == 2:
-		var rib_before: Array = []
-		for rm0 in ribbons:
-			rib_before.append((rm0 as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+		# The headless renderer does not mirror streamed GPU updates in
+		# surface_get_arrays(). Sample the actual position buffers instead.
+		var paths: Array = _player.get("_ribbon_paths")
+		var rib_before: Array[PackedVector3Array] = []
+		for path in paths:
+			var positions: PackedVector3Array = path["vertices"]
+			rib_before.append(positions.duplicate())
 		await _wait_phys(0.35)
 		for si in 2:
-			var ra := ((ribbons[si] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			var ra: PackedVector3Array = paths[si]["vertices"]
 			var rb: PackedVector3Array = rib_before[si]
 			var rmove := 0.0
 			if rb.size() == ra.size():
