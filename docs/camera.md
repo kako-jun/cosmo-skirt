@@ -12,7 +12,7 @@ What the camera does today, why, and how it is measured. Everything lives in `pl
 
 Everything is a continuous function. There is no ray/shape cast and no switch on contact.
 
-1. **Target (`want`)**: eye - view_forward * `CAM_ARM` + a small lift. In gravity (facet mode) the arm's elevation is floored by `_cam_orbit_offset`: a bisection (12 steps, about 5 mm resolution) finds the lowest elevation whose camera point keeps `CAM_CLEARANCE` above the collision shell, then a soft-max (`CAM_SOFT`) blends it with the player's elevation. The arm is never shortened. If even the highest elevation (1.2 rad) is not enough, that elevation is used.
+1. **Target (`want`)**: eye - view_forward * `CAM_ARM` + a small lift. In gravity (facet mode) the arm's elevation is floored by `_cam_orbit_offset`: a bisection (12 steps, about 3.4 mm resolution) finds the lowest elevation whose camera point keeps `CAM_CLEARANCE` above the collision shell, then a soft-max (`CAM_SOFT`) blends it with the player's elevation. The arm is never shortened. If even the highest elevation (1.2 rad) is not enough, that elevation is used.
 2. **Spring**: a critically damped spring (exact step, so it is frame-rate independent) follows the target. Its time constant is `CAM_START_TIME` while the target moves and `CAM_STOP_TIME` when the target brakes or rests (weight `_cam_w`, filtered over 0.05 s). The stiff weight is withheld while the camera is still far (> 0.25 m) from the target, so a one-frame stop (a landing) does not slam the camera.
 3. **Final constraints** (`_cam_constrain`, 4 passes of soft-max): minimum distance to the eye (`CAM_MIN_DIST`) and minimum height above the collision shell (`CAM_CLEARANCE`), the latter last. The correction (final position minus spring state) is low-passed with `CAM_CORR_TIME`, so a camera falling onto the shell is pushed out over a few frames instead of in one.
 4. **Gravity entry**: the target switches from the drift offset to the facet orbit. The difference at entry is blended out over `CAM_GIN_TIME` (the offset is blended, so the target keeps moving with the avatar). A camera cut (shift teleport, FPS to TPS) cancels the hand-over.
@@ -26,7 +26,7 @@ The drift camera (outside gravity) uses the same spring, so it is lazier than th
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `CAM_ARM` | 4.0 m | Arm length (never shortened) |
+| `CAM_ARM` | 5.2 m | Arm length (never shortened) |
 | `CAM_START_TIME` | 0.12 s | Spring softness while the target moves; the camera reaches 90% speed in about 3x this |
 | `CAM_STOP_TIME` | 0.06 s | Spring stiffness once the target stops |
 | `CAM_CLEARANCE` | 0.5 m | Minimum height above the collision shell (final position) |
@@ -37,7 +37,7 @@ The drift camera (outside gravity) uses the same spring, so it is lazier than th
 | `CAM_GIN_TIME` | 0.25 s | Target hand-over when gravity takes over |
 | `FACET_EASE_TIME`, `FACET_STOP_GAIN`, `FACET_SETTLE_ANGLE` | see source | Horizon re-base |
 
-The 4.0 m arm (#69) shows more ground around the boots without widening the field of view. The minimum eye distance remains independent.
+The 5.2 m arm (#69) leaves room for text floating above the avatar and shows more of the surrounding ground without widening the field of view. The minimum eye distance remains independent.
 
 ## Known limits
 

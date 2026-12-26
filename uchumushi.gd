@@ -9,10 +9,10 @@ extends Node3D
 ## tens of seconds to appear and to vanish; Issue #50), cyan to blue-green
 ## to sit inside the world's cosmic blue. Two billboard draw passes
 ## (wide soft halo + small bright core), additive, no depth write:
-## 70 particles, 2 draw calls — negligible against the 60 fps budget.
-## Density knob (COUNT) and spawn notes: see README ("宇虫").
+## 35 particles, 2 draw calls — negligible against the 60 fps budget.
+## Density knob (COUNT) and spawn notes: see docs/world.md.
 
-const COUNT := 70
+const COUNT := 35
 const RADIUS := 9.0        # Cloud radius around the player (m).
 const LIFETIME := 45.0     # One mote's whole life = appear, breathe, vanish (s). Was 7.0 until Issue #50.
 const FADE_FRAC := 0.35    # Share of the life spent easing in (and again easing out).
@@ -92,6 +92,14 @@ static func _ramp_from(fn: Callable) -> GradientTexture1D:
 	return ramp
 
 
+# Multiply the lifetime ramp by a smooth camera-distance fade. The
+# inner radius covers even the widest halo at the near plane.
+static func _fade_near_camera(material: StandardMaterial3D) -> void:
+	material.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	material.distance_fade_min_distance = 0.45
+	material.distance_fade_max_distance = 1.8
+
+
 func _build_burst() -> GPUParticles3D:
 	var tex := _glow_texture()
 	var pm := ParticleProcessMaterial.new()
@@ -114,6 +122,7 @@ func _build_burst() -> GPUParticles3D:
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.vertex_color_use_as_albedo = true
+	_fade_near_camera(mat)
 	mat.albedo_texture = tex
 	mat.albedo_color = Color(0.7, 1.0, 1.0, 0.95)
 	var quad := QuadMesh.new()
@@ -178,6 +187,7 @@ func _build_motes() -> GPUParticles3D:
 	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	halo_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	halo_mat.vertex_color_use_as_albedo = true
+	_fade_near_camera(halo_mat)
 	halo_mat.albedo_texture = tex
 	halo_mat.albedo_color = Color(0.5, 0.95, 1.0, 0.30)
 	var halo := QuadMesh.new()
@@ -190,6 +200,7 @@ func _build_motes() -> GPUParticles3D:
 	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	core_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	core_mat.vertex_color_use_as_albedo = true
+	_fade_near_camera(core_mat)
 	core_mat.albedo_texture = tex
 	core_mat.albedo_color = Color(0.75, 1.0, 1.0, 0.95)
 	var core := QuadMesh.new()

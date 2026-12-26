@@ -6,7 +6,7 @@ Design rule: nothing in the game appears, vanishes or switches abruptly. Everyth
 
 | # | What | Before | Now | Where / constants |
 |---|---|---|---|---|
-| 1 | 宇虫 motes | 7 s life, 1.5 s ramp-up | 45 s life; first and last 35 % ease (smoothstep), one gentle mid-life breath; alpha exactly 0 at spawn/despawn so re-placement is invisible; count stays 70 | `uchumushi.gd`: `LIFETIME`, `FADE_FRAC`, `PEAK_ALPHA`, `BREATH_LOW` |
+| 1 | 宇虫 motes | 7 s life, 1.5 s ramp-up | 45 s life; first and last 35 % ease (smoothstep), one gentle mid-life breath; alpha exactly 0 at spawn/despawn so re-placement is invisible; 35 ambient motes after #69 | `uchumushi.gd`: `LIFETIME`, `FADE_FRAC`, `PEAK_ALPHA`, `BREATH_LOW` |
 | 2 | 宇虫 shift burst | alpha 1.0 on the first frame; a restart cut all motes off | 4 s life, 30 % ease-in, smoothstep out; not re-fired while alive (intentional: a restart would cut its motes off) | `BURST_LIFETIME`, `BURST_FADE_IN`, `BURST_PEAK_ALPHA` |
 | 3 | Shift streak | 0.3 s, alpha 0.85 from frame 1 | 1.4 s, eased in over 0.35 s and out (always plays) | `player.gd`: `STREAK_LIFE`, `STREAK_FADE_IN` |
 | 4 | Shift teleport (Q) | instant cut | still instant (move, aim, gas the moment you press; ~1 physics frame); a soft 0.15 s dimming (alpha 0.4 to 0) masks the camera cut; nothing happens on an aborted shift | `SHIFT_VEIL_ALPHA`, `SHIFT_VEIL_TIME` |
