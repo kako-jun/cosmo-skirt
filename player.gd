@@ -28,7 +28,7 @@ extends CharacterBody3D
 ## View: TPS by default, V toggles FPS.
 
 # TPS camera (Issue #34). All camera feel lives in these constants.
-const CAM_ARM := 3.4           # m: arm length (never shortened).
+const CAM_ARM := 4.0           # m: arm length (never shortened).
 const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 3x this).
 const CAM_STOP_TIME := 0.06    # s: follow stiffness once the target stops (quick, no long tail).
 const CAM_CLEARANCE := 0.5     # m: min height above the collision shell (final position).
@@ -1048,6 +1048,7 @@ func _build_face() -> void:
 	_face_mat = StandardMaterial3D.new()
 	_face_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_face_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_face_mat.vertex_color_use_as_albedo = true
 	_face_mat.render_priority = 1
 	_face_patch = MeshInstance3D.new()
 	_face_patch.mesh = _make_face_patch_mesh()
@@ -1061,6 +1062,7 @@ func _build_face() -> void:
 	_lid_mat = StandardMaterial3D.new()
 	_lid_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_lid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_lid_mat.vertex_color_use_as_albedo = true
 	_lid_mat.render_priority = 2
 	_lid = MeshInstance3D.new()
 	_lid.mesh = _make_face_patch_mesh(0.2155)
@@ -1188,6 +1190,10 @@ func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 	var el0 := deg_to_rad(-34.0)
 	var el1 := deg_to_rad(64.0)
 	var r := radius
+	# Soft contact shadow under the visor rim. Bake it into both the
+	# illustration and its blink overlay, with no per-frame work.
+	var rim_axis := Vector3.FORWARD.rotated(Vector3.RIGHT, deg_to_rad(13.0))
+	var colors := PackedColorArray()
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -1200,6 +1206,8 @@ func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 			verts.append(dir * r)
 			normals.append(dir)
 			uvs.append(Vector2(float(i) / az_steps, float(j) / el_steps))
+			var shade := smoothstep(28.0, 46.0, rad_to_deg(dir.angle_to(rim_axis)))
+			colors.append(Color.WHITE.lerp(Color(0.64, 0.67, 0.76), shade))
 	for j in el_steps:
 		for i in az_steps:
 			var a := j * (az_steps + 1) + i
@@ -1215,6 +1223,7 @@ func _make_face_patch_mesh(radius := 0.2135) -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
+	arrays[Mesh.ARRAY_COLOR] = colors
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
@@ -2260,6 +2269,15 @@ func _update_streaks(delta: float) -> void:
 			(s["mat"] as StandardMaterial3D).albedo_color.a = 0.85 * minf(a_in, a_out)
 
 
+# Remap the entire travel outside the radial dead zone to 0..1.
+# Preserve direction and cap square-gate diagonal input at full speed.
+func _stick_response(raw: Vector2, dead_zone: float) -> Vector2:
+	var amount := raw.length()
+	if amount <= dead_zone:
+		return Vector2.ZERO
+	return raw / amount * inverse_lerp(dead_zone, 1.0, minf(amount, 1.0))
+
+
 func _input_dir() -> Vector3:
 	if _input_override_on:
 		return _input_override
@@ -2281,10 +2299,9 @@ func _input_dir() -> Vector3:
 	# Twin stick: left stick moves (left half touch drag feeds in too).
 	var lx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 	var ly := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
-	if absf(lx) > 0.2:
-		v.x += lx
-	if absf(ly) > 0.2:
-		v.z += ly
+	var move_stick := _stick_response(Vector2(lx, ly), 0.2)
+	v.x += move_stick.x
+	v.z += move_stick.y
 	if not in_gravity:
 		# Rise/sink are drift-only; on the ground A is the jump (see
 		# _step_gravity) and its view-Y would otherwise leak a small
@@ -2316,7 +2333,8 @@ func _physics_process(delta: float) -> void:
 	# Right stick looks (twin-stick layout), at a steady radian rate.
 	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X),
 		Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
-	if rs.length() > 0.15:
+	rs = _stick_response(rs, 0.15)
+	if rs != Vector2.ZERO:
 		_apply_look(rs.x * 900.0 * delta, rs.y * 900.0 * delta)
 
 	var center := global_position + Vector3(0, 0, 1000)  # Far away = no gravity if unset.

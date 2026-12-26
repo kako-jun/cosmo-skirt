@@ -409,7 +409,7 @@ vec3 galaxies(vec3 d) {
 	return col;
 }
 
-vec3 starfield(vec3 d, float t) {
+vec3 starfield(vec3 d, float t, float wash_gain) {
 	float bd = abs(dot(d, BAND_N));
 	float band_boost = 0.7 + 1.5 * pow(max(1.0 - bd, 0.0), 4.0); // Denser near the band.
 	// Phase 2.2: the cloud fields drift (see sky_drift) — only the
@@ -417,7 +417,10 @@ vec3 starfield(vec3 d, float t) {
 	vec3 nd = sky_drift(d, t);
 	float f1 = nebula_field(nd, vec3(0.0));
 	float f2 = nebula_field(nd, vec3(5.3, 1.2, 8.4));
-	vec3 col = vec3(0.0);
+	// Reuse the two drifting fields for the indigo wash.
+	float wash = mix(f1, f2, 0.7);
+	vec3 col = mix(vec3(0.05, 0.06, 0.16), vec3(0.14, 0.06, 0.22), wash)
+		* smoothstep(0.45, 0.9, wash) * 0.5 * wash_gain;
 	col += star_layer(d, 20.0, 0.88, 1.15, 0.30) * band_boost;
 	col += star_layer(d, 46.0, 0.93, 0.85, 0.24) * band_boost;
 	col += star_layer(d, 95.0, 0.90, 0.55, 0.18) * (0.5 + 1.6 * pow(max(1.0 - bd, 0.0), 6.0)); // Milky micro-stars.
@@ -430,23 +433,17 @@ vec3 starfield(vec3 d, float t) {
 	return col;
 }
 
-void sky() {
-	vec3 d = EYEDIR;
+vec3 visible_sky(vec3 d) {
 	float innerness = dot(d, normalize(inner_direction));
 	float t = meteor_time_override >= 0.0 ? meteor_time_override : TIME;
 
-	// Inner space: blue-leaning cosmic indigo base, never pure black,
-	// with a soft large-scale nebula wash away from the clouds. The
-	// wash drifts with the same slow sway as the cloud fields.
-	float wash = nebula_field(sky_drift(d, t), vec3(9.1, 4.4, 2.2));
 	vec3 base_inner = mix(vec3(0.014, 0.024, 0.070), vec3(0.040, 0.066, 0.155), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
-	base_inner += mix(vec3(0.05, 0.06, 0.16), vec3(0.14, 0.06, 0.22), wash) * smoothstep(0.45, 0.9, wash) * 0.5;
 	// Each hemisphere is only evaluated where it is visible (the other one
 	// is multiplied by 0 by the final mix), instead of both everywhere.
 	float edge = smoothstep(-0.02, 0.02, innerness);
 	vec3 inner_col = vec3(0.0);
 	if (edge > 0.0) {
-		inner_col = base_inner + starfield(d, t);
+		inner_col = base_inner + starfield(d, t, 1.0);
 	}
 
 	// Outer: near-black, plus the mirror-echo of the inner sky
@@ -457,8 +454,21 @@ void sky() {
 	md.z += cos(TIME * 0.11 + d.x * 12.0) * 0.012;
 	vec3 outer_col = vec3(0.001, 0.0015, 0.005);
 	if (edge < 1.0) {
-		outer_col += (base_inner * 0.4 + starfield(normalize(md), t)) * 0.15;
+		outer_col += (base_inner * 0.4 + starfield(normalize(md), t, 0.4)) * 0.15;
 	}
 
-	COLOR = mix(outer_col, inner_col, edge);
+	// Roll off bright overlaps without changing indigo shadows or hue.
+	vec3 rgb = mix(outer_col, inner_col, edge);
+	float peak = max(rgb.r, max(rgb.g, rgb.b));
+	float excess = max(peak - 0.65, 0.0);
+	return rgb * (1.0 - excess * excess / ((0.35 + excess) * max(peak, 0.65)));
+}
+
+void sky() {
+	// main.gd uses flat ambient light and disables environment reflections.
+	if (AT_CUBEMAP_PASS) {
+		COLOR = vec3(0.0);
+	} else {
+		COLOR = visible_sky(EYEDIR);
+	}
 }
