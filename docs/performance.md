@@ -3,7 +3,7 @@
 There are no quality tiers and no `?quality=` parameter (Issue #30). Every device, PC or phone, runs the fastest configuration, set in `main.gd`:
 
 - the 3D view renders at **0.6x resolution** (`SCALE_3D`); the HUD and the settings UI stay at native resolution ([ui.md](ui.md));
-- the sky's radiance cubemap is the smallest size (`SKY_RADIANCE_SIZE` 32): the sky shader uses `TIME`, so Godot would re-render a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, only roughness-1.0 materials, no reflections), and the change is invisible;
+- the sky's radiance cubemap is the smallest size (`SKY_RADIANCE_SIZE` 32): the sky shader uses `TIME`, so Godot would re-render a 256x256x6 cubemap every frame although nothing reads it (flat ambient colour, only roughness-1.0 materials, no reflections), and the change is invisible. If Godot requests a cubemap pass, the shader outputs black without computing the sky. Restore sky shading there before enabling sky lighting or reflections. The visible indigo wash shares the two moving nebula fields, saving five value-noise evaluations per sky pixel;
 - anything else measured to cost frame time without a visible change is applied unconditionally.
 
 The target is 60 fps on phones in the browser. The measurements behind these choices are in the Issue #30 comments; screenshots in `shots/perf30/` (`shots/perf28/` is from the retired quality tiers of Issue #28).

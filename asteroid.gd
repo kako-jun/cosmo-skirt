@@ -247,13 +247,14 @@ func _textured_material(tex: Dictionary, rough: float = 1.0) -> StandardMaterial
 
 
 const ToonShader := preload("res://toon.gdshader")
+const ToonUVShader := preload("res://toon_uv.gdshader")
 
 
 ## BotW-style toon material backed by a procedural texture pair.
 func _toon_material(tex: Dictionary, triplanar: bool, scale: float,
 		rim: Color, rim_s: float, tint := Color.WHITE) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = ToonShader
+	m.shader = ToonShader if triplanar else ToonUVShader
 	m.set_shader_parameter("albedo_tex", tex["albedo"])
 	m.set_shader_parameter("normal_tex", tex["normal"])
 	m.set_shader_parameter("use_texture", true)

@@ -2,6 +2,8 @@
 
 The default guest avatar is a chibi mascot in a fictional kimono spacesuit (`player.gd`, plus `skirt.gd` and `ears.gd`). Everything is procedural except the three face illustrations and the optional crest PNG. Shading is the shared toon material ([world.md](world.md)). **V** toggles TPS/FPS (the body hides in FPS and every per-frame body update stops), **X** cycles the face; both switch behind a short dip-to-dark ([fades.md](fades.md)).
 
+The shared toon shader converts tangent-space normals only for UV-mapped world materials (#69). Flat suit surfaces use their own normals directly. This prevents moving stripes on the helmet and ears in GL Compatibility while keeping the rock’s triplanar normals intact.
+
 ## Body
 
 - **Proportions**: big round helmet, small round torso, stubby arms and legs. Hands are pointed cone hands (Papi-style, from Nobita's Little Star Wars), no round mittens. Feet are chunky rounded boots with an accent-orange sole and toe cap. The right hand holds a small digging pick.
@@ -15,7 +17,7 @@ The default guest avatar is a chibi mascot in a fictional kimono spacesuit (`pla
 
 - **Visor** (`visor.gdshader`): a see-through bubble with only a thin reflective layer (faint blue gradient, diagonal highlight streaks toward the top, a hint of reflected starfield, fresnel gloss; alpha ~0.10 straight-on).
 - **Faces**: three variants, boy / girl / monster, from generated illustrations (`faces/face_boy.png`, `face_girl.png`, `face_monster.png`; 1600 px originals kept as `faces/face_*_src.png`). The flat magenta generation background was keyed to transparency (distance-based alpha + despill + feather), resized to 512 px, pre-flipped to the patch's sampling convention. Each variant also has a 3D hair cap, the girl's side locks and the monster's horns, tinted to match.
-- **Face patch**: `_make_face_patch_mesh`, azimuth -60..60 deg, elevation -34..64 deg, on the head sphere. Per-variant square re-crops put the face at ~80-89 % of the canvas height.
+- **Face patch**: `_make_face_patch_mesh`, azimuth -60..60 deg, elevation -34..64 deg, on the head sphere. Per-variant square re-crops put the face at ~80-89 % of the canvas height. A cool contact shadow is baked into the face and blink meshes from 28 to 46 degrees off the opening axis before variant pitch (#69). It leaves the centre untinted and adds no draw calls.
 - **Black mask frame**: an opaque black spherical annulus around the face (`_make_mask_mesh`: hole axis tilted to elevation +13 deg, hole angular radius ~45 deg, disc out to 83 deg, a short lip stepping back from the hole edge). The visor floats over it; the blink lid and the girl's locks / monster's horns show through or over it. The bottom of the hole has a raised lip (polar radius 44.3 deg to 39.5 deg at the bottom centre, `MASK_LIP_DEG` 4.8) so the jaw line is never visible inside the opening; the mouth stays inside it.
 - **Per-variant face pitch** (`pitch_down`, applied in `set_face_variant` as a rotation of the face patch and lid around FACE_CENTER): boy +3.0 deg, girl +3.5 deg, monster -2.0 deg. Jaw outlines stay >= ~2 deg behind the frame, mouths >= ~2.9 deg inside the opening.
 - **Blink**: a lid overlay (skin wash + closed-eye arcs on each variant's measured eye band, scaled by `lid_scale`) fades in and out over `BLINK_FADE` 0.07 s every few seconds.

@@ -26,7 +26,7 @@ The drift camera (outside gravity) uses the same spring, so it is lazier than th
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `CAM_ARM` | 3.4 m | Arm length (never shortened) |
+| `CAM_ARM` | 4.0 m | Arm length (never shortened) |
 | `CAM_START_TIME` | 0.12 s | Spring softness while the target moves; the camera reaches 90% speed in about 3x this |
 | `CAM_STOP_TIME` | 0.06 s | Spring stiffness once the target stops |
 | `CAM_CLEARANCE` | 0.5 m | Minimum height above the collision shell (final position) |
@@ -37,6 +37,8 @@ The drift camera (outside gravity) uses the same spring, so it is lazier than th
 | `CAM_GIN_TIME` | 0.25 s | Target hand-over when gravity takes over |
 | `FACET_EASE_TIME`, `FACET_STOP_GAIN`, `FACET_SETTLE_ANGLE` | see source | Horizon re-base |
 
+The 4.0 m arm (#69) shows more ground around the boots without widening the field of view. The minimum eye distance remains independent.
+
 ## Known limits
 
 - **Gravity entry, worst case**: falling onto the rock at about 10 m/s while looking steeply up (pitch 0.8) still produces a camera acceleration of about 480 m/s2 at 60 Hz in one frame series. It is milder at 30 / 10 Hz and for gentle entries.
@@ -45,7 +47,7 @@ The drift camera (outside gravity) uses the same spring, so it is lazier than th
 - **Hard stops**: if the avatar stops in one frame from a dash (8.5 m/s), the camera needs about 0.3 s to settle (walking-speed one-frame stop: 0.22 s). A normal key release does not do this.
 - **Cost**: `_cam_orbit_offset` calls `_collision_radius` about 14 times per frame (about 0.2 ms per call on a desktop). Real-phone load: Issue #28.
 
-## Measurement
+## Measurement (historical, 3.4 m arm before #69)
 
 Headless Godot (`godot --headless --path . res://tools_shots/<harness>.tscn`) with real input, at 60 / 30 / 10 Hz physics.
 
