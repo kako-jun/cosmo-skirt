@@ -49,7 +49,7 @@ static func ribbon_energy(swing: float, float_amt: float) -> float:
 
 
 # One small repeating ripple print for all ten panels. White leaves
-# the water-blue material tint unchanged outside the rings.
+# the muted blue material tint unchanged outside the rings.
 static func water_pattern() -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	for y in 64:
@@ -57,7 +57,7 @@ static func water_pattern() -> ImageTexture:
 			var d := Vector2(x - 31.5, (y - 46.0) * 1.65).length()
 			var ring := minf(absf(d - 11.0), absf(d - 21.0))
 			var ink := 1.0 - smoothstep(0.7, 2.3, ring)
-			img.set_pixel(x, y, Color.WHITE.lerp(Color(0.67, 0.84, 0.96), ink))
+			img.set_pixel(x, y, Color.WHITE.lerp(Color(0.87, 0.90, 0.94), ink))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 

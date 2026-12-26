@@ -382,16 +382,16 @@ func _build_body() -> void:
 	# proportions stay (big round helmet, small round body, stubby
 	# limbs), but the outfit is fictional Japanese dress: a crossed
 	# collar, an obi band with an obijime cord, kimono-ish sleeves,
-	# and a hakama-like flare over the legs. The palette comes from a pale blue summer yukata. No backpack: propulsion lives in the feet (see
+	# and a hakama-like flare over the legs. The palette comes from a muted blue summer yukata. No backpack: propulsion lives in the feet (see
 	# _make_leg), and the back carries a square emblem panel instead.
 	# Everything stays low-poly with smooth normals in the shared toon
 	# material (DS FF3 rule).
-	var ai := _flat_toon(Color(0.47, 0.79, 0.89), Color(0.55, 0.78, 0.91), 0.15)  # water-blue cloth
-	var nezumi := _flat_toon(Color(0.52, 0.81, 0.90), Color(0.6, 0.7, 0.9), 0.22)  # light blue
+	var ai := _flat_toon(Color(0.35, 0.47, 0.60), Color(0.48, 0.59, 0.71), 0.15)  # muted blue cloth
+	var nezumi := _flat_toon(Color(0.37, 0.49, 0.61), Color(0.6, 0.7, 0.9), 0.22)  # light blue
 	var kinari := _flat_toon(Color(0.83, 0.88, 0.90), Color(0.76, 0.87, 0.94), 0.25)  # cool white
-	var obi := _flat_toon(Color(0.12, 0.39, 0.72), Color(0.35, 0.64, 0.88), 0.13)  # blue
+	var obi := _flat_toon(Color(0.22, 0.32, 0.46), Color(0.35, 0.64, 0.88), 0.13)  # blue
 	var aqua_trim := _flat_toon(Color(0.30, 0.65, 0.83), Color(0.48, 0.79, 0.91), 0.15)  # aqua
-	var skirt_mat := _flat_toon(Color(0.44, 0.76, 0.88), Color(0.55, 0.78, 0.91), 0.12)  # water blue
+	var skirt_mat := _flat_toon(Color(0.34, 0.46, 0.59), Color(0.48, 0.59, 0.71), 0.12)  # muted blue
 	skirt_mat.set_shader_parameter("albedo_tex", Skirt.water_pattern())
 	skirt_mat.set_shader_parameter("tex_scale", 1.0)
 	skirt_mat.set_shader_parameter("use_texture", true)
@@ -399,7 +399,7 @@ func _build_body() -> void:
 	_rig = Node3D.new()
 	_body.add_child(_rig)
 
-	# --- Small round torso in water-blue cloth ---
+	# --- Small round torso in muted blue cloth ---
 	_part(_rig, _capsule(0.30, 0.74, 12), ai, Vector3(0, -0.04, 0))
 	# Hakama-like flare over the hips/legs (light blue, gently flared).
 	var hakama := CylinderMesh.new()
@@ -425,14 +425,14 @@ func _build_body() -> void:
 	# obijime cord across its middle, and a small flat knot at the back
 	# (below the emblem panel).
 	_part(_rig, _cylinder(0.318, 0.17, 20), obi, Vector3(0, -0.135, 0))
-	_part(_rig, _cylinder(0.326, 0.038, 20), aqua_trim, Vector3(0, -0.135, 0))
+	_part(_rig, _cylinder(0.326, 0.024, 20), aqua_trim, Vector3(0, -0.135, 0))
 	_part(_rig, _box(Vector3(0.17, 0.12, 0.055)), obi, Vector3(0, -0.135, 0.305),
 		Vector3.ONE, Vector3(0.15, 0, 0))
 
 	# --- Big round helmet in cool white (not pure white) ---
 	_part(_rig, _sphere(0.30, 18, 9), kinari, Vector3(0, 0.47, 0))
-	# Helmet base band in aqua.
-	_part(_rig, _cylinder(0.305, 0.07, 20), aqua_trim, Vector3(0, 0.335, 0))
+	# Helmet base band in muted blue.
+	_part(_rig, _cylinder(0.305, 0.07, 20), ai, Vector3(0, 0.335, 0))
 	# Cat ears (Issue #43): white rounded cones on top of the helmet, one mesh.
 	_ears_mi = _part(_rig, Ears.make_mesh(), _flat_toon(Ears.COLOR, Ears.RIM, 0.25), Vector3.ZERO)
 
@@ -662,13 +662,13 @@ func _update_front_panels() -> void:
 
 ## Kimono front panels （左前）: the wearer's-right panel lies under,
 ## the wearer's-left panel overlaps it. The over panel rides 0.011
-## further out and keeps the torso’s water blue; the under panel is a
+## further out and keeps the torso’s muted blue; the under panel is a
 ## clearly darker shade. The radial step plus the shade difference
 ## makes the diagonal overlap seam read as a real seam. Both panels
 ## tuck behind the obi at the bottom and into the helmet at the top.
 func _build_front_panels() -> void:
-	var ai := _flat_toon(Color(0.47, 0.79, 0.89), Color(0.55, 0.78, 0.91), 0.15)
-	var ai_dark := _flat_toon(Color(0.31, 0.63, 0.81), Color(0.48, 0.62, 0.92), 0.22)
+	var ai := _flat_toon(Color(0.35, 0.47, 0.60), Color(0.48, 0.59, 0.71), 0.15)
+	var ai_dark := _flat_toon(Color(0.29, 0.40, 0.54), Color(0.48, 0.62, 0.92), 0.22)
 	var under := MeshInstance3D.new()
 	under.mesh = _front_panel_mesh(0.005, 10, 10, 0.315, -0.06, false)
 	under.material_override = ai_dark
@@ -685,14 +685,14 @@ func _build_front_panels() -> void:
 
 ## The collar-cloth texture (96x256): cool white with a soft
 ## lengthwise shading toward the tip, thin blue edge lines (the
-## hagoromo's edge treatment, in the suit’s water blue) and faint
+## hagoromo's edge treatment, in the suit’s muted blue) and faint
 ## cross-stripes. Image y runs root (neck) to tip, matching the
 ## strips' v = 0..1.
 func _draw_ribbon() -> Image:
 	var img := Image.create(96, 256, false, Image.FORMAT_RGBA8)
 	var root_c := Color(0.90, 0.92, 0.94)
 	var tip_c := Color(0.80, 0.86, 0.90)
-	var edge := Color(0.47, 0.79, 0.89)
+	var edge := Color(0.35, 0.47, 0.60)
 	for y in 256:
 		var t := float(y) / 255.0
 		var c := root_c.lerp(tip_c, t)
@@ -1554,8 +1554,8 @@ func _build_hagoromo() -> void:
 	hag_mat.set_shader_parameter("tex_scale", 1.0)
 	hag_mat.set_shader_parameter("tint", Color.WHITE)
 	hag_mat.set_shader_parameter("rim_color", Vector3(0.65, 0.80, 1.0))
-	hag_mat.set_shader_parameter("rim_strength", 0.40)
-	var clasp := _flat_toon(Color(0.30, 0.65, 0.83), Color(0.48, 0.79, 0.91), 0.15)
+	hag_mat.set_shader_parameter("rim_strength", 0.16)
+	var clasp := _flat_toon(Color(0.27, 0.38, 0.52), Color(0.43, 0.55, 0.68), 0.12)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var mesh := ArrayMesh.new()
@@ -1572,16 +1572,16 @@ func _build_hagoromo() -> void:
 
 
 ## The hagoromo ribbon texture (128x256): a lengthwise gradient from
-## indigo at the shoulder to a pale aqua-cream at the tip, soft
+## indigo at the shoulder to a soft blue-grey at the tip, soft
 ## cross-stripes gathering toward the tip, muted vermillion edge
 ## lines, and a few tiny kinari star sparkles. Image y runs root
 ## (top) to tip, matching the strip's v = 0..1.
 func _draw_hagoromo() -> Image:
 	var img := Image.create(128, 256, false, Image.FORMAT_RGBA8)
-	var root_c := Color(0.22, 0.54, 0.78)
-	var mid_c := Color(0.41, 0.76, 0.89)
-	var tip_c := Color(0.76, 0.88, 0.92)
-	var edge := Color(0.17, 0.46, 0.77)
+	var root_c := Color(0.29, 0.39, 0.52)
+	var mid_c := Color(0.35, 0.46, 0.60)
+	var tip_c := Color(0.45, 0.55, 0.66)
+	var edge := Color(0.22, 0.33, 0.48)
 	for y in 256:
 		var t := float(y) / 255.0
 		var c := root_c.lerp(mid_c, clampf(t * 1.6, 0.0, 1.0))
