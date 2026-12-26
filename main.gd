@@ -102,6 +102,7 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	var mat := ShaderMaterial.new()
 	mat.shader = SkyShader
+	mat.set_shader_parameter("nebula_density", preload("res://nebula_density.png"))
 	sky.sky_material = mat
 	sky.radiance_size = SKY_RADIANCE_SIZE
 	env.sky = sky

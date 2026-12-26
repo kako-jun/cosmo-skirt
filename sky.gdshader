@@ -78,34 +78,16 @@ float vnoise(vec3 p) {
 			mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
 }
 
-float fbm(vec3 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 3; i++) {
-		v += a * vnoise(p);
-		p = p * 2.13 + vec3(7.7);
-		a *= 0.5;
-	}
-	return v;
-}
+// Linear density data, never source_color. Longitude repeats across
+// the seam. Clamp latitude to the outer texel centres at the poles.
+uniform sampler2D nebula_density : filter_linear, repeat_enable;
 
-float fbm3(vec3 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 2; i++) {
-		v += a * vnoise(p);
-		p = p * 2.13 + vec3(7.7);
-		a *= 0.5;
-	}
-	return v;
-}
-
-// One shared domain-warped cloud field. Two seeds (A/B) feed every nebula
-// blob and the galaxy band, which keeps the fragment cost flat no matter
-// how many clouds are placed.
-float nebula_field(vec3 d, vec3 seed) {
-	float warp = fbm3(d * 1.35 + seed * 1.71);
-	return fbm(d * 2.45 + seed + warp * 1.35);
+vec2 cloud_fields(vec3 d) {
+	float lon = (d.x == 0.0 && d.z == 0.0) ? 0.0 : atan(d.z, d.x);
+	float lat = asin(clamp(d.y, -1.0, 1.0));
+	float half_row = 0.5 / float(textureSize(nebula_density, 0).y);
+	vec2 uv = vec2(0.5 + lon / TAU, clamp(0.5 + lat / PI, half_row, 1.0 - half_row));
+	return texture(nebula_density, uv).rg;
 }
 
 // Phase 2.2 — the sky is not a still image. The cloud fields are sampled
@@ -415,8 +397,9 @@ vec3 starfield(vec3 d, float t, float wash_gain) {
 	// Phase 2.2: the cloud fields drift (see sky_drift) — only the
 	// nebulae move; the star layers below stay fixed to d.
 	vec3 nd = sky_drift(d, t);
-	float f1 = nebula_field(nd, vec3(0.0));
-	float f2 = nebula_field(nd, vec3(5.3, 1.2, 8.4));
+	vec2 fields = cloud_fields(nd);
+	float f1 = fields.r;
+	float f2 = fields.g;
 	// Reuse the two drifting fields for the indigo wash.
 	float wash = mix(f1, f2, 0.7);
 	vec3 col = mix(vec3(0.05, 0.06, 0.16), vec3(0.14, 0.06, 0.22), wash)
