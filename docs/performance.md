@@ -14,4 +14,5 @@ The target is 60 fps on phones in the browser. The measurements behind these cho
 - Avatar: 5,406 triangles as measured 2026-12-13 (scene about 30 k), plus about 500 triangles / 8 draw calls for hagoromo and sleeves; the skirt is 1 draw call (~0.19 ms CPU per frame natively); cat ears 112 triangles, 1 draw call; uchumushi 35 motes, 2 draw calls.
 - Sky: about 4 fbm evaluations plus hash star layers per pixel. Galaxies are gated by an angular test, so only pixels inside a disc pay for noise; the extra giant-nebula blob reuses the already-computed fields.
 - Per-frame CPU for cloth (hagoromo, collar strips, skirt) stops while the body is hidden (FPS).
+- Skirt and collar strips (#69) allocate uncompressed dynamic surfaces once and stream packed 3D positions at byte offset zero. Their UVs, normals and triangle indices are fixed. The instances use conservative custom bounds because streaming positions does not recompute the bounds. The 0.19 ms figure above predates streaming.
 - Benchmarks: `tools_shots/bench_skirt.tscn`, `tools_shots/bench_kimono.tscn`.

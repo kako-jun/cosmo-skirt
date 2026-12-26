@@ -32,6 +32,10 @@ const HAKAMA_BOT_Y := -0.37
 
 var mesh := ArrayMesh.new()
 var instance: MeshInstance3D
+var _vertices := PackedVector3Array()
+var _directions := PackedVector3Array()
+var _phases := PackedVector2Array()
+var _rows := PackedVector3Array()
 
 
 ## The shared ribbon flutter: two travelling sines along the cloth
@@ -69,6 +73,7 @@ func build(parent: Node3D, mat: Material) -> void:
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	instance.custom_aabb = AABB(Vector3(-1.0, -1.0, -1.0), Vector3(2.0, 2.0, 2.0))
 	parent.add_child(instance)
+	_build_surface()
 
 
 static func _hakama_r(y: float) -> float:
@@ -76,64 +81,65 @@ static func _hakama_r(y: float) -> float:
 		clampf((HAKAMA_TOP_Y - y) / (HAKAMA_TOP_Y - HAKAMA_BOT_Y), 0.0, 1.0))
 
 
-## Rebuild the skirt for this frame. lag is the smoothed rig-local lag
-## vector (the collar's _ribbon_lag, shared), swing/float_amt as in player.
-func update(anim_t: float, swing: float, float_amt: float, lag: Vector3) -> void:
-	var energy := ribbon_energy(swing, float_amt)
-	var lag_h := Vector3(lag.x, 0.0, lag.z) * (LAG_GAIN / 0.022) * LAG_MAX
-	if lag_h.length() > LAG_MAX:
-		lag_h = lag_h.normalized() * LAG_MAX
-	var verts := PackedVector3Array()
+## The panel layout, normals and texture coordinates are fixed. Keep
+## uncompressed Vector3 positions at the front of the vertex buffer.
+func _build_surface() -> void:
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
-	var panel_ang := TAU / PANELS
-	# Per-row values are the same for every panel: compute them once.
-	var row_y := PackedFloat32Array()
-	var row_r := PackedFloat32Array()
-	var row_min := PackedFloat32Array()
-	var flare_amt := HEM_FLARE + FLOAT_FLARE * float_amt
 	for ri in ROWS + 1:
 		var t := float(ri) / ROWS
-		var y := lerpf(WAIST_Y, HEM_Y, t) + FLOAT_LIFT * float_amt * t * t * t
-		row_y.append(y)
-		row_r.append(_hakama_r(lerpf(WAIST_Y, HEM_Y, t)) + CLEARANCE + flare_amt * pow(t, FLARE_CURVE))
-		row_min.append(_hakama_r(y) + CLEARANCE * 0.6)
+		var y := lerpf(WAIST_Y, HEM_Y, t)
+		_rows.append(Vector3(y, _hakama_r(y) + CLEARANCE, pow(t, FLARE_CURVE)))
 	for pi in PANELS:
-		var phase := pi * PHASE_PER_PANEL
-		var base_vert := verts.size()
+		var base := _vertices.size()
+		for ci in COLS:
+			var u := float(ci) / (COLS - 1)
+			var phi := (pi + PANEL_GAP * 0.5 + u * (1.0 - PANEL_GAP)) * TAU / PANELS
+			_directions.append(Vector3(sin(phi), 0.0, -cos(phi)))
+			_phases.append(Vector2(pi * PHASE_PER_PANEL + u * 0.6, 3.0 * phi))
 		for ri in ROWS + 1:
-			var t := float(ri) / ROWS
-			var t2 := t * t
+			var row := _rows[ri]
 			for ci in COLS:
-				var u := float(ci) / (COLS - 1)
-				var phi := (pi + PANEL_GAP * 0.5 + u * (1.0 - PANEL_GAP)) * panel_ang
-				var lift := ribbon_lift(anim_t * 0.82, t, phase + u * 0.6, energy) * WAVE_GAIN
-				lift = maxf(lift, 0.0)  # Troughs rest on the base shell.
-				var dir := Vector3(sin(phi), 0.0, -cos(phi))
-				var pos := dir * (row_r[ri] + lift)
-				# Ground and flight share the same lower limit.
-				pos.y = row_y[ri] + 0.008 * t2 * t * (1.0 + sin(anim_t * 2.1 - 3.0 * phi))
-				pos += lag_h * t2
-				var xz := Vector2(pos.x, pos.z)
-				var min_r := row_min[ri]
-				if xz.length_squared() < min_r * min_r:
-					xz = xz.normalized() * min_r
-					pos.x = xz.x
-					pos.z = xz.y
-				verts.append(pos)
-				normals.append((dir + Vector3(0.0, 0.35, 0.0)).normalized())
-				uvs.append(Vector2(u, t))
+				var dir := _directions[pi * COLS + ci]
+				_vertices.append(dir * (row.y + HEM_FLARE * row.z) + Vector3.UP * row.x)
+				normals.append((dir + Vector3.UP * 0.35).normalized())
+				uvs.append(Vector2(float(ci) / (COLS - 1), float(ri) / ROWS))
 		for ri in ROWS:
 			for ci in COLS - 1:
-				var a := base_vert + ri * COLS + ci
+				var a := base + ri * COLS + ci
 				var c := a + COLS
 				idx.append_array([a, c, a + 1, a + 1, c, c + 1])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_VERTEX] = _vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	mesh.clear_surfaces()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE)
+
+
+## Update only the positions. Each row shares the same shell and lag.
+func update(anim_t: float, swing: float, float_amt: float, lag: Vector3) -> void:
+	var energy := ribbon_energy(swing, float_amt)
+	var lag_h := Vector3(lag.x, 0.0, lag.z) * (LAG_GAIN / 0.022) * LAG_MAX
+	lag_h = lag_h.limit_length(LAG_MAX)
+	for ri in ROWS + 1:
+		var t := float(ri) / ROWS
+		var row := _rows[ri]
+		var y := row.x + FLOAT_LIFT * float_amt * t * t * t
+		var radius := row.y + (HEM_FLARE + FLOAT_FLARE * float_amt) * row.z
+		var min_r := _hakama_r(y) + CLEARANCE * 0.6
+		var offset := lag_h * (t * t)
+		for pi in PANELS:
+			var base := (pi * (ROWS + 1) + ri) * COLS
+			for ci in COLS:
+				var column := pi * COLS + ci
+				var phase := _phases[column]
+				var lift := ribbon_lift(anim_t * 0.82, t, phase.x, energy) * WAVE_GAIN
+				var pos := _directions[column] * (radius + maxf(lift, 0.0)) + offset
+				if pos.length_squared() < min_r * min_r:
+					pos = pos.normalized() * min_r
+				pos.y = y + 0.008 * t * t * t * (1.0 + sin(anim_t * 2.1 - phase.y))
+				_vertices[base + ci] = pos
+	mesh.surface_update_vertex_region(0, 0, _vertices.to_byte_array())

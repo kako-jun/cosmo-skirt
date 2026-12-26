@@ -731,7 +731,7 @@ func _resample_path(ctrl: Array, segments: int) -> Array:
 
 ## One collar strip: resample its control path, precompute its width
 ## profile (full at the collar, tapering at the free/tucked tip), and
-## register its (initially empty) ArrayMesh for the per-frame rebuild.
+## cache its unchanging normals and offset bounds for position updates.
 ## floor_a/floor_b bound the strip's surface offset from below (the
 ## panel it rides on + clearance, at the root / at the tip), ceil_b
 ## bounds it from above at the tip (the panel it must stay tucked
@@ -747,11 +747,22 @@ func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float,
 		ceil_head: float) -> void:
 	var pts := _resample_path(ctrl, RIB_SEGMENTS)
 	var widths := PackedFloat32Array()
+	var normals := PackedVector3Array()
+	var bounds := PackedVector2Array()
+	var vertices := PackedVector3Array()
+	vertices.resize(2 * pts.size())
 	for j in pts.size():
 		var t := float(j) / (pts.size() - 1)
 		var w := wide * lerpf(0.82, 1.0, smoothstep(0.0, 0.25, t))
 		w *= lerpf(1.0, 0.42, smoothstep(0.78, 1.0, t))
 		widths.append(w)
+		var cp: Vector3 = pts[j]
+		var n: Vector3 = _chest_surf(cp.x, cp.y, cp.z)[1]
+		normals.append(n)
+		normals.append(n)
+		var mix_tip := smoothstep(tip_t0, 1.0, t)
+		bounds.append(Vector2(lerpf(floor_a, floor_b, mix_tip),
+			ceil_b + pow(1.0 - mix_tip, 3.0) * (ceil_head + RIB_ROOM)))
 	var mesh := ArrayMesh.new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -761,14 +772,13 @@ func _make_ribbon(ctrl: Array, phase: float, mat: Material, wide: float,
 	_rig.add_child(mi)
 	_ribbon_meshes.append(mesh)
 	_ribbon_paths.append({"pts": pts, "widths": widths, "phase": phase,
-		"floor_a": floor_a, "floor_b": floor_b, "ceil_b": ceil_b,
-		"tip_t0": tip_t0, "ceil_head": ceil_head,
+		"normals": normals, "bounds": bounds, "vertices": vertices,
 		"rides_over": floor_a > 0.01})
 
 
 ## The white collar band as cloth: two segmented strips in the
 ## hagoromo's language — same toon material family, procedural cloth
-## texture, rebuilt every frame with a travelling sine wave and a
+## texture, animated every frame with a travelling sine wave and a
 ## velocity lag (see _update_front_ribbons), so the band reads as
 ## fabric lying on the chest instead of a rigid strap. The main strip
 ## runs from the left of the neck down to the throat and then
@@ -816,7 +826,7 @@ func _build_front_ribbons() -> void:
 	_make_ribbon(sub_ctrl, 1.9, rib_mat, 0.056, 0.0075, 0.0075, 0.0155, 0.70, 0.012)
 
 
-## Rebuild both collar strips for this frame. Base points lie on the
+## Move both collar strips for this frame. Base points lie on the
 ## chest shell; a travelling sine lifts them off the surface (more
 ## toward the free ends), zero-G lets the ends float up, and a
 ## smoothed velocity lag drags the cloth behind the body's motion.
@@ -841,6 +851,8 @@ func _update_front_ribbons(delta: float) -> void:
 		var pts: Array = data["pts"]
 		var widths: PackedFloat32Array = data["widths"]
 		var phase: float = data["phase"]
+		var normals: PackedVector3Array = data["normals"]
+		var bounds: PackedVector2Array = data["bounds"]
 		var count := pts.size()
 		var centres: Array[Vector3] = []
 		centres.resize(count)
@@ -849,13 +861,11 @@ func _update_front_ribbons(delta: float) -> void:
 			var cp: Vector3 = pts[j]
 			var lift := Skirt.ribbon_lift(_anim_t, t, phase, energy) * RIB_WAVE_GAIN
 			lift += _float_amt * 0.011 * t * t * t
-			var tip_mix := smoothstep(float(data["tip_t0"]), 1.0, t)
 			# The strips ride the over panel, so they rise with its flutter
 			# (floor and ceiling alike: the tuck stays tucked).
 			var pl := _panel_lift(cp.x, cp.y) if data["rides_over"] else 0.0
-			var floor_off := lerpf(float(data["floor_a"]), float(data["floor_b"]), tip_mix) + pl
-			var ceil_off := float(data["ceil_b"]) + pl \
-				+ pow(1.0 - tip_mix, 3.0) * (float(data["ceil_head"]) + RIB_ROOM)
+			var floor_off := bounds[j].x + pl
+			var ceil_off := bounds[j].y + pl
 			var eff_off := clampf(cp.z + lift, floor_off, ceil_off)
 			var s := _chest_surf(cp.x, cp.y, eff_off)
 			var pos: Vector3 = s[0]
@@ -869,12 +879,8 @@ func _update_front_ribbons(delta: float) -> void:
 			if off_now > ceil_off:
 				pos -= nrm * (off_now - ceil_off)
 			centres[j] = pos
-		var verts := PackedVector3Array()
-		var normals := PackedVector3Array()
-		var uvs := PackedVector2Array()
-		var idx := PackedInt32Array()
+		var verts: PackedVector3Array = data["vertices"]
 		for j in count:
-			var t := float(j) / float(count - 1)
 			var tanv: Vector3
 			if j == 0:
 				tanv = centres[1] - centres[0]
@@ -882,17 +888,23 @@ func _update_front_ribbons(delta: float) -> void:
 				tanv = centres[j] - centres[j - 1]
 			else:
 				tanv = centres[j + 1] - centres[j - 1]
-			var cp2: Vector3 = pts[j]
-			var nrm2: Vector3 = _chest_surf(cp2.x, cp2.y, cp2.z)[1]
+			var nrm2 := normals[j * 2]
 			var wdir := nrm2.cross(tanv)
 			if wdir.length() < 0.001:
 				wdir = Vector3.RIGHT
 			wdir = wdir.normalized()
 			var hw := widths[j] * 0.5
-			verts.append(centres[j] - wdir * hw)
-			verts.append(centres[j] + wdir * hw)
-			normals.append(nrm2)
-			normals.append(nrm2)
+			verts[2 * j] = centres[j] - wdir * hw
+			verts[2 * j + 1] = centres[j] + wdir * hw
+		var mesh := _ribbon_meshes[si] as ArrayMesh
+		if mesh.get_surface_count() > 0:
+			mesh.surface_update_vertex_region(0, 0, verts.to_byte_array())
+			continue
+		# First pose only. UVs, normals and topology stay on the GPU (#69).
+		var uvs := PackedVector2Array()
+		var idx := PackedInt32Array()
+		for j in count:
+			var t := float(j) / float(count - 1)
 			uvs.append(Vector2(0.0, t))
 			uvs.append(Vector2(1.0, t))
 		for j in count - 1:
@@ -904,9 +916,8 @@ func _update_front_ribbons(delta: float) -> void:
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
 		arrays[Mesh.ARRAY_INDEX] = idx
-		var mesh := _ribbon_meshes[si] as ArrayMesh
-		mesh.clear_surfaces()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE)
 
 
 ## The back emblem: a square panel carrying a crest texture. The
