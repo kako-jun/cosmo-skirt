@@ -11,6 +11,8 @@ var _receiver := MeshInstance3D.new()
 var _indices := PackedInt32Array()
 var _circle := PackedVector2Array()
 var _path := PackedVector3Array()
+var _rest_curve := PackedVector3Array()
+var _radii := PackedFloat64Array()
 var _drag := PackedVector3Array()
 
 
@@ -42,6 +44,16 @@ func build(rig: Node3D, cable_mat: Material, tip_mat: Material) -> void:
 	_path[4] = Vector3(0, -0.54, 0.32)
 	_path[5] = Vector3(0, -0.54, 0.52)
 	_path[ROOT_STEPS] = Vector3(0, -0.54, 0.72)
+	for i in RINGS:
+		_radii.append(lerpf(0.024, 0.017, float(i) / (RINGS - 1)))
+	_rest_curve.resize(FREE_STEPS + 1)
+	var root := _path[ROOT_STEPS]
+	for i in range(1, FREE_STEPS + 1):
+		var t := float(i) / FREE_STEPS
+		# Keep the rising section aft of the sleeve and sweep to one
+		# side so the tip remains legible from directly behind.
+		_rest_curve[i] = root.bezier_interpolate(Vector3(0, -0.54, 1.56),
+			Vector3(-1.27, -0.41, 1.09), Vector3(-1.04, 0.20, 1.39), t)
 	update(0.0, 0.0, Vector3.ZERO, 0.0)
 
 
@@ -73,13 +85,9 @@ func _water_drop() -> ArrayMesh:
 
 func update(delta: float, time: float, local_velocity: Vector3, floating: float) -> void:
 	var trail := (-local_velocity / 6.0).limit_length()
-	var root := _path[ROOT_STEPS]
 	for i in range(1, FREE_STEPS + 1):
 		var t := float(i) / FREE_STEPS
-		# Keep the rising section aft of the sleeve and sweep to one
-		# side so the tip remains legible from directly behind.
-		var p := root.bezier_interpolate(Vector3(0, -0.54, 1.56),
-			Vector3(-1.27, -0.41, 1.09), Vector3(-1.04, 0.20, 1.39), t)
+		var p := _rest_curve[i]
 		var phase := time * 1.55 - 3.6 * t
 		_drag[i] = _drag[i].lerp(trail, 1.0 - exp(-delta / (0.06 + 0.34 * t)))
 		var motion := _drag[i] * Vector3(0.28, 0.18, 0.22)
@@ -102,7 +110,7 @@ func _rebuild_tube() -> void:
 		var tangent := (_path[mini(i + 1, RINGS - 1)] - _path[maxi(0, i - 1)]).normalized()
 		var other := tangent.cross(across).normalized()
 		across = other.cross(tangent)
-		var radius := lerpf(0.024, 0.017, float(i) / (RINGS - 1))
+		var radius := _radii[i]
 		for j in SIDES:
 			var n := across * _circle[j].x + other * _circle[j].y
 			normals[i * SIDES + j] = n
