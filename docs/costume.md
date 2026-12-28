@@ -13,6 +13,8 @@ The shared toon shader converts tangent-space normals only for UV-mapped world m
 - **No backpack, propulsion in the soles**: each pointed foot carries a recessed cyan heel light on one shared emissive material; `_animate` drives the glow (brighter the faster you drift, a faint ember at rest).
 - **Back emblem**: a square crest panel (cream frame plate + unshaded QuadMesh) on the back, default crest drawn procedurally (indigo roundel with a cream four-point star over pleat stripes in cream / vermillion / tea-green / mustard, on a cream field with a double indigo frame). Replace it by dropping a PNG at `res://emblem.png` or calling `set_emblem_texture()`.
 
+At assembly the obi and knot share one surface, the three steel parts of the pick share another, and each pair of shoulder clasps, side locks and horns uses one surface (#69). Each group keeps its original parent and material. The two face accessories remain independently switchable.
+
 ## Face and mask
 
 - **Visor** (`visor.gdshader`): a see-through bubble with only a thin reflective layer (faint blue gradient, diagonal highlight streaks toward the top, a hint of reflected starfield, fresnel gloss; alpha ~0.10 straight-on).

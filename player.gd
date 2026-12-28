@@ -343,6 +343,16 @@ func _part(parent: Node, mesh: Mesh, mat: Material, pos: Vector3,
 	return mi
 
 
+## Batch rigid, symmetric decorations once (#69). Copy each side with a
+## rotation so normals and winding stay intact, even on the left.
+func _paired_mesh(mesh: Mesh, right: Vector3, angle := 0.0) -> ArrayMesh:
+	var pair := SurfaceTool.new()
+	for side in [-1.0, 1.0]:
+		var offset := Vector3(right.x * side, right.y, right.z)
+		pair.append_from(mesh, 0, Transform3D(Basis(Vector3.BACK, angle * side), offset))
+	return pair.commit()
+
+
 func _sphere(r: float, w: int, h: int) -> SphereMesh:
 	var s := SphereMesh.new()
 	s.radius = r
@@ -423,10 +433,12 @@ func _build_body() -> void:
 	# --- Obi: a blue band around the waist, an aqua
 	# obijime cord across its middle, and a small flat knot at the back
 	# (below the emblem panel).
-	_part(_rig, _cylinder(0.318, 0.17, 20), obi, Vector3(0, -0.135, 0))
+	var sash := SurfaceTool.new()
+	sash.append_from(_cylinder(0.318, 0.17, 20), 0, Transform3D.IDENTITY)
+	sash.append_from(_box(Vector3(0.17, 0.12, 0.055)), 0,
+		Transform3D(Basis(Vector3.RIGHT, 0.15), Vector3(0, 0, 0.305)))
+	_part(_rig, sash.commit(), obi, Vector3(0, -0.135, 0))
 	_part(_rig, _cylinder(0.326, 0.024, 20), aqua_trim, Vector3(0, -0.135, 0))
-	_part(_rig, _box(Vector3(0.17, 0.12, 0.055)), obi, Vector3(0, -0.135, 0.305),
-		Vector3.ONE, Vector3(0.15, 0, 0))
 
 	# --- Big round helmet in cool white (not pure white) ---
 	_part(_rig, _sphere(0.30, 18, 9), kinari, Vector3(0, 0.47, 0))
@@ -1030,24 +1042,18 @@ func _build_face() -> void:
 	_part(_rig, _sphere(0.202, 20, 12), _hair_mat, FACE_CENTER + Vector3.UP * 0.012)
 
 	# Girl variant extras: hair locks down both sides of the face.
-	_locks = Node3D.new()
-	_rig.add_child(_locks)
-	for s in [-1.0, 1.0]:
-		_part(_locks, _capsule(0.017, 0.094, 8), _hair_mat,
-			Vector3(0.141 * s, 0.44, -0.247))
+	var locks := _paired_mesh(_capsule(0.017, 0.094, 8), Vector3(0.141, 0.44, -0.247))
+	_locks = _part(_rig, locks, _hair_mat, Vector3.ZERO)
 
 	# Monster variant extras: two little horns at the top of the window.
-	_horns = Node3D.new()
-	_rig.add_child(_horns)
 	var horn_mat := _flat_toon(Color(0.95, 0.90, 0.78), Color(1.0, 0.9, 0.7), 0.3)
-	for s in [-1.0, 1.0]:
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 0.034
-		cone.height = 0.095
-		cone.radial_segments = 8
-		_part(_horns, cone, horn_mat, Vector3(0.125 * s, 0.645, -0.225),
-			Vector3.ONE, Vector3(0, 0, -0.35 * s))
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 0.034
+	cone.height = 0.095
+	cone.radial_segments = 8
+	var horns := _paired_mesh(cone, Vector3(0.125, 0.645, -0.225), -0.35)
+	_horns = _part(_rig, horns, horn_mat, Vector3.ZERO)
 
 	# The face itself: an unshaded curved patch carrying the
 	# image-generated face illustration, rendered just under the visor
@@ -1440,15 +1446,18 @@ func _make_pick(arm_pivot: Node3D) -> void:
 	var wood := _flat_toon(Color(0.45, 0.30, 0.16), Color(0.8, 0.6, 0.35), 0.2)
 	var steel := _flat_toon(Color(0.55, 0.62, 0.72), Color(0.7, 0.85, 1.0), 0.35)
 	_part(grip, _cylinder(0.021, 0.34, 8), wood, Vector3.ZERO)
-	_part(grip, _box(Vector3(0.20, 0.032, 0.032)), steel, Vector3(0, -0.17, 0))
-	for s in [-1.0, 1.0]:
-		var tip := CylinderMesh.new()
-		tip.top_radius = 0.0
-		tip.bottom_radius = 0.016
-		tip.height = 0.075
-		tip.radial_segments = 7
-		_part(grip, tip, steel, Vector3(0.105 * s, -0.195, 0),
-			Vector3.ONE, Vector3(0, 0, 1.35 * s))
+	var head := SurfaceTool.new()
+	head.append_from(_box(Vector3(0.20, 0.032, 0.032)), 0,
+		Transform3D(Basis.IDENTITY, Vector3(0, -0.17, 0)))
+	var tip := CylinderMesh.new()
+	tip.top_radius = 0.0
+	tip.bottom_radius = 0.016
+	tip.height = 0.075
+	tip.radial_segments = 7
+	for side in [-1.0, 1.0]:
+		head.append_from(tip, 0, Transform3D(Basis(Vector3.BACK, 1.35 * side),
+			Vector3(0.105 * side, -0.195, 0)))
+	_part(grip, head.commit(), steel, Vector3.ZERO)
 
 
 ## Shared fingerless silhouette. Local -Y runs from the joint to a
@@ -1507,8 +1516,9 @@ func _build_hagoromo() -> void:
 	hag_mat.set_shader_parameter("rim_color", Vector3(0.65, 0.80, 1.0))
 	hag_mat.set_shader_parameter("rim_strength", 0.16)
 	var clasp := _flat_toon(Color(0.27, 0.38, 0.52), Color(0.43, 0.55, 0.68), 0.12)
+	var clasps := _paired_mesh(_sphere(0.05, 10, 5), Vector3(0.17, 0.25, 0.13))
+	_part(_rig, clasps, clasp, Vector3.ZERO)
 	for i in 2:
-		var side := -1.0 if i == 0 else 1.0
 		var mesh := ArrayMesh.new()
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
@@ -1519,7 +1529,6 @@ func _build_hagoromo() -> void:
 		mi.custom_aabb = AABB(Vector3(-2.5, -2.5, -2.5), Vector3(5, 5, 5))
 		_rig.add_child(mi)
 		_hag_meshes.append(mesh)
-		_part(_rig, _sphere(0.05, 10, 5), clasp, Vector3(0.17 * side, 0.25, 0.13))
 
 
 ## The hagoromo ribbon texture (128x256): a lengthwise gradient from

@@ -151,14 +151,12 @@ func _gather_debris() -> Array[Vector3]:
 	var field := _asteroid.get("_debris_field") as Node3D
 	if field == null:
 		return out
-	for ch in field.get_children():
-		var mmi := ch as MultiMeshInstance3D
-		if mmi == null or mmi.multimesh == null:
-			continue
-		var mm := mmi.multimesh
-		var gt := field.global_transform
-		for i in mm.instance_count:
-			out.append(gt * mm.get_instance_transform(i).origin)
+	# Only the field orbits. Reading each instance back from MultiMesh
+	# would synchronize with the render thread at every refresh (#69).
+	var offsets: PackedVector3Array = _asteroid.get("_debris_offsets")
+	var gt := field.global_transform
+	for offset in offsets:
+		out.append(gt * offset)
 	return out
 
 
