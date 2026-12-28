@@ -22,12 +22,14 @@ uniform float detail_strength = 0.45;  // How much the fine layer modulates albe
 uniform float normal_strength = 1.0;
 uniform vec3 rim_color : source_color = vec3(0.55, 0.70, 1.0);
 uniform float rim_strength = 0.30;
+uniform float local_scale = 1.0; // Pebble LOD scales about each instance origin.
 uniform float alpha_scissor_val = 0.0;
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
 
 void vertex() {
+	VERTEX *= local_scale;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
