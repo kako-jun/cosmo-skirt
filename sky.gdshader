@@ -82,11 +82,15 @@ float vnoise(vec3 p) {
 // the seam. Clamp latitude to the outer texel centres at the poles.
 uniform sampler2D nebula_density : filter_linear, repeat_enable;
 
-vec2 cloud_fields(vec3 d) {
+vec2 sky_uv(vec3 d, float rows) {
 	float lon = (d.x == 0.0 && d.z == 0.0) ? 0.0 : atan(d.z, d.x);
 	float lat = asin(clamp(d.y, -1.0, 1.0));
-	float half_row = 0.5 / float(textureSize(nebula_density, 0).y);
-	vec2 uv = vec2(0.5 + lon / TAU, clamp(0.5 + lat / PI, half_row, 1.0 - half_row));
+	float half_row = 0.5 / rows;
+	return vec2(0.5 + lon / TAU, clamp(0.5 + lat / PI, half_row, 1.0 - half_row));
+}
+
+vec2 cloud_fields(vec3 d) {
+	vec2 uv = sky_uv(d, float(textureSize(nebula_density, 0).y));
 	return texture(nebula_density, uv).rg;
 }
 
@@ -391,9 +395,21 @@ vec3 galaxies(vec3 d) {
 	return col;
 }
 
-vec3 starfield(vec3 d, float t, float wash_gain) {
+// Shared with the offline echo baker. The inner sky keeps its exact
+// procedural point profiles and original summation order.
+vec3 add_stars(vec3 d, vec3 col) {
 	float bd = abs(dot(d, BAND_N));
 	float band_boost = 0.7 + 1.5 * pow(max(1.0 - bd, 0.0), 4.0); // Denser near the band.
+	col += star_layer(d, 20.0, 0.88, 1.15, 0.30) * band_boost;
+	col += star_layer(d, 46.0, 0.93, 0.85, 0.24) * band_boost;
+	col += star_layer(d, 95.0, 0.90, 0.55, 0.18) * (0.5 + 1.6 * pow(max(1.0 - bd, 0.0), 6.0)); // Milky micro-stars.
+	col += bright_stars(d);
+	return col;
+}
+
+uniform sampler2D outer_stars : filter_linear, repeat_enable;
+
+vec3 starfield(vec3 d, float t, float wash_gain, bool echo) {
 	// Phase 2.2: the cloud fields drift (see sky_drift) — only the
 	// nebulae move; the star layers below stay fixed to d.
 	vec3 nd = sky_drift(d, t);
@@ -404,13 +420,18 @@ vec3 starfield(vec3 d, float t, float wash_gain) {
 	float wash = mix(f1, f2, 0.7);
 	vec3 col = mix(vec3(0.05, 0.06, 0.16), vec3(0.14, 0.06, 0.22), wash)
 		* smoothstep(0.45, 0.9, wash) * 0.5 * wash_gain;
-	col += star_layer(d, 20.0, 0.88, 1.15, 0.30) * band_boost;
-	col += star_layer(d, 46.0, 0.93, 0.85, 0.24) * band_boost;
-	col += star_layer(d, 95.0, 0.90, 0.55, 0.18) * (0.5 + 1.6 * pow(max(1.0 - bd, 0.0), 6.0)); // Milky micro-stars.
-	col += bright_stars(d);
+	if (!echo) {
+		col = add_stars(d, col);
+	}
 	col += nebulae(d, f1, f2, t);
 	col += giant_nebula(d, f2, t);
-	col += galaxies(d);
+	if (echo) {
+		// The static star layers and galaxies share one linear RGB map.
+		vec2 uv = sky_uv(d, float(textureSize(outer_stars, 0).y));
+		col += 4.0 * texture(outer_stars, uv).rgb;
+	} else {
+		col += galaxies(d);
+	}
 	col += meteors(d, t);
 	col += comet(d, t);
 	return col;
@@ -426,7 +447,7 @@ vec3 visible_sky(vec3 d) {
 	float edge = smoothstep(-0.02, 0.02, innerness);
 	vec3 inner_col = vec3(0.0);
 	if (edge > 0.0) {
-		inner_col = base_inner + starfield(d, t, 1.0);
+		inner_col = base_inner + starfield(d, t, 1.0, false);
 	}
 
 	// Outer: near-black, plus the mirror-echo of the inner sky
@@ -437,7 +458,7 @@ vec3 visible_sky(vec3 d) {
 	md.z += cos(TIME * 0.11 + d.x * 12.0) * 0.012;
 	vec3 outer_col = vec3(0.001, 0.0015, 0.005);
 	if (edge < 1.0) {
-		outer_col += (base_inner * 0.4 + starfield(normalize(md), t, 0.4)) * 0.15;
+		outer_col += (base_inner * 0.4 + starfield(normalize(md), t, 0.4, true)) * 0.15;
 	}
 
 	// Roll off bright overlaps without changing indigo shadows or hue.
