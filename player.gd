@@ -6,15 +6,9 @@ extends CharacterBody3D
 ## - Ground mode (Issue #1, the "transparent ground" model): within the
 ##   asteroid's gravity range a transparent ground plane — a facet — is
 ##   generated at the avatar's feet, aligned to the avatar's facing.
-##   Controls and camera live entirely in that facet's frame (ordinary
-##   ground controls: yaw/pitch against the facet's up, horizon always
-##   level), so walking gives the camera NO automatic rotation at all.
-##   The facet's up only re-bases toward the true surface normal when
-##   the two have diverged past FACET_REBASE_ANGLE, and then gently,
-##   re-levelling the horizon while the view direction is preserved.
-##   Radial gravity remains only as the force that holds the avatar
-##   onto the rock (and lets it jump / be captured from drift); it no
-##   longer steers the camera. Leaving the range returns to free drift.
+##   The facet follows gravity continuously. Transporting the whole
+##   frame along the sphere preserves local yaw and pitch (#86).
+##   Leaving the range returns to free drift.
 ##
 ## Controls are the standard twin-stick layout everywhere: left stick /
 ## WASD / left-half touch drag = move, right stick / mouse / right-half
@@ -29,6 +23,7 @@ extends CharacterBody3D
 
 # TPS camera (Issue #34). All camera feel lives in these constants.
 const CAM_ARM := 5.2           # m: arm length (never shortened).
+const CAM_ORBIT_ACCEL := 150.0 # m/s²: spring drive budget for a large orbit change.
 const CAM_START_TIME := 0.12   # s: follow softness while the target moves (gentle start; camera hits 90% speed in about 3x this).
 const CAM_STOP_TIME := 0.06    # s: follow stiffness once the target stops (quick, no long tail).
 const CAM_CLEARANCE := 0.5     # m: min height above the collision shell (final position).
@@ -42,17 +37,11 @@ const SPEED_WALK := 4.0
 const GRAVITY_ACCEL := 14.0
 const JUMP_SPEED := 6.0
 
-# Transparent ground facet (Issue #1): re-base only past this angle
-# between facet up and the true surface normal (radians), ease at this
-# rate, and stop once back inside the settle angle.
-const FACET_REBASE_ANGLE := 0.45
+# Continuous planet following (#86). Rate and ease-in limit the initial
+# tilt on gravity capture; ordinary walking uses the exponential response.
 const FACET_REBASE_RATE := 1.8
-const FACET_SETTLE_ANGLE := 0.02
-# Horizon-follow inertia (Issue #34): the re-base eases IN over this long
-# (gentle start) and brakes proportionally to the remaining angle (quick
-# stop, ~1/FACET_STOP_GAIN s tail, no abrupt cut).
 const FACET_EASE_TIME := 0.3
-const FACET_STOP_GAIN := 10.0
+const FACET_FOLLOW_GAIN := 18.0
 
 # Dash: a short thruster burst (soles), short cooldown, free. In
 # drift it is an impulse; on the ground the walk lerp would eat an
@@ -88,7 +77,6 @@ var last_tool_hand := ""
 var _facet_active := false
 var _facet_up := Vector3.UP
 var _facet_basis := Basis.IDENTITY
-var _facet_rebasing := false
 var _facet_ease_t := 0.0
 var _yaw := 0.0
 var _pitch := 0.0
@@ -246,17 +234,6 @@ var _cam_gin_started := false
 var _cam_corr := Vector3.ZERO      # Low-passed final-constraint correction.
 var _cam_ready_prev := false
 var _cam_gin_from := Vector3.ZERO  # Old target at entry, then the offset being blended out.
-
-
-## Rotate `cur` toward `target` by at most `max_angle` radians.
-func _rotate_toward(cur: Vector3, target: Vector3, max_angle: float) -> Vector3:
-	var ang := cur.angle_to(target)
-	if ang < 0.0001:
-		return target
-	var axis := cur.cross(target)
-	if axis.length() < 0.0001:
-		return target  # Opposite vectors: snap is unavoidable and rare.
-	return (Basis(axis.normalized(), minf(ang, max_angle)) * cur).normalized()
 
 
 func _ready() -> void:
@@ -1999,6 +1976,22 @@ func _derive_yaw_pitch(fwd_world: Vector3) -> void:
 	_yaw = atan2(-l.x, -l.z)
 
 
+## Place the very first frame on the local horizon. Later gravity
+## entries preserve the player's look and ease in from free flight.
+func initialize_spawn_view() -> void:
+	var radial := global_position - asteroid.global_position
+	if radial.length() < float(asteroid.get("gravity_outer")) and not radial.is_zero_approx():
+		in_gravity = true
+		gravity_up = radial.normalized()
+		_smooth_up = gravity_up
+		_ground_basis = _basis_with_up(gravity_up, -_view_basis.z, _view_basis)
+		_view_basis = _ground_basis * Basis(Vector3.RIGHT, deg_to_rad(-12.0))
+		_enter_facet()
+	_cam_ready = false
+	_cam_ready_prev = false
+	_update_camera(0.0)
+
+
 ## A new transparent ground is generated: its up is the surface
 ## normal here, its forward is where the avatar currently faces.
 func _enter_facet() -> void:
@@ -2012,35 +2005,37 @@ func _enter_facet() -> void:
 	_cam_gin_t = 0.0
 	_cam_gin_started = false
 	_cam_gin_from = _cam_want_prev
-	_facet_rebasing = false
+	_facet_ease_t = 0.0
 
 
-## Facet upkeep: while the facet up and the true surface normal stay
-## within FACET_REBASE_ANGLE the ground — and therefore the camera —
-## does not move at all. Past that, a new ground is eased in: the up
-## rotates toward the surface normal at a capped rate while the view
-## direction is preserved, so only the horizon re-levels, gently.
+## Rotate the entire frame along the shortest arc between successive
+## ups. Re-projecting a fixed world look vector would steadily increase
+## pitch on a forward walk and lose the heading at the pole.
 func _update_facet(delta: float) -> void:
-	var ang := _facet_up.angle_to(gravity_up)
-	if not _facet_rebasing and ang <= FACET_REBASE_ANGLE:
+	_facet_ease_t = minf(_facet_ease_t + delta, FACET_EASE_TIME)
+	var angle := _facet_up.angle_to(gravity_up)
+	if angle < 0.000001:
 		return
-	if not _facet_rebasing:
-		_facet_ease_t = 0.0
-	_facet_rebasing = true
-	_facet_ease_t += delta
-	# The view direction to preserve is the CURRENT one — rebuilt
-	# from _yaw/_pitch against the old facet basis, so look input
-	# accumulated since the last basis rebuild is not thrown away
-	# (it lives only in _yaw/_pitch until the next rebuild).
-	var fwd := -(_facet_basis * Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _pitch)).z
-	# Near-vertical looks magnify horizon twist, so slow the re-base there.
-	var rate := minf(FACET_REBASE_RATE * smoothstep(0.0, 1.0, _facet_ease_t / FACET_EASE_TIME)
-		* maxf(cos(_pitch), 0.15), ang * FACET_STOP_GAIN)
-	_facet_up = _rotate_toward(_facet_up, gravity_up, rate * delta)
-	_build_facet_basis(fwd)
-	_derive_yaw_pitch(fwd)
-	if _facet_up.angle_to(gravity_up) < FACET_SETTLE_ANGLE:
-		_facet_rebasing = false
+	var axis := _facet_up.cross(gravity_up)
+	# At an antipodal entry either side works; use a stable local axis.
+	axis = axis.normalized() if axis.length_squared() > 1e-12 else _facet_basis.x
+	var rate := FACET_REBASE_RATE * smoothstep(0.0, FACET_EASE_TIME, _facet_ease_t)
+	var turn := minf(angle * (1.0 - exp(-FACET_FOLLOW_GAIN * delta)), rate * delta)
+	var rotation_step := Basis(axis, turn)
+	_facet_basis = (rotation_step * _facet_basis).orthonormalized()
+	_facet_up = _facet_basis.y
+
+	# Rotate the spring arm around the player with the moving horizon. The
+	# remaining radial bumps and manual orbit still go through the spring.
+	# A large gravity-entry correction isn't a walk around the planet.
+	if _cam_ready and not _fps and asteroid != null:
+		var weight := 1.0 - smoothstep(0.08, 0.22, angle)
+		var carry := Basis(axis, turn * weight)
+		var centre := global_position
+		_cam_pos = centre + carry * (_cam_pos - centre)
+		_cam_want_prev = centre + carry * (_cam_want_prev - centre)
+		_cam_vel = carry * _cam_vel
+		_cam_corr = carry * _cam_corr
 
 
 ## Dash: a short sole-thruster burst in the current move direction
@@ -2273,9 +2268,7 @@ func _physics_process(delta: float) -> void:
 		# crossing the boundary is a gentle capture, not a switch.
 		var t := clampf((float(asteroid.get("gravity_outer")) - dist) / 2.5, 0.0, 1.0)
 		_grav_strength = lerpf(0.3, 1.0, t * t * (3.0 - 2.0 * t))
-		# Transparent ground: generate the facet on entry, then only
-		# re-base it past the divergence threshold (see _update_facet).
-		# The camera frame is the facet frame — walking rotates nothing.
+		# Start at the previous horizon, then track the planet continuously.
 		if not _facet_active:
 			_enter_facet()
 		else:
@@ -2295,19 +2288,10 @@ func _physics_process(delta: float) -> void:
 	else:
 		_step_drift(wish, delta)
 
-	# Stand the physics capsule on the ground frame: the capsule is
-	# radially symmetric, so only its up matters — aligned to the
-	# facet up in ground mode (the transparent ground made literal:
-	# the body stands ON the facet, not on the world Y axis), and to
-	# the smoothed up while drifting. Only the collision shape follows
-	# this rotation; camera, body visuals and lamp are global/top-level.
+	# Only the camera frame is smoothed. Keep the capsule and the rig
+	# aligned with actual gravity, independent of look pitch.
 	var stand_basis := _basis_with_up(_smooth_up, -_view_basis.z, global_transform.basis)
 	if in_gravity and _facet_active:
-		# Issue #34: the avatar (capsule and body visuals) stands on the
-		# TRUE surface, not on the facet. The facet may lag the surface
-		# normal by up to FACET_REBASE_ANGLE (26 deg); a body aligned to
-		# it dips its boot edges (and, with look pitch, its toes) into
-		# the rock. Facing is the view's yaw only: no pitch tilt either.
 		stand_basis = _basis_with_up(gravity_up, \
 			-(_facet_basis * Basis(Vector3.UP, _yaw)).z, global_transform.basis)
 		_ground_basis = stand_basis
@@ -2511,6 +2495,9 @@ func _update_camera(delta: float) -> void:
 			var w_err := 1.0 - smoothstep(0.25, 0.8, _cam_pos.distance_to(want))
 			_cam_w += (maxf(w_brake, w_rest) * w_err - _cam_w) * (1.0 - exp(-delta / 0.05))
 			var tau := lerpf(CAM_START_TIME, CAM_STOP_TIME, _cam_w)
+			# The spring drive is 4 * error / tau². Spread a sudden
+			# multi-metre orbit change over more frames without delaying aim.
+			tau = maxf(tau, 2.0 * sqrt(_cam_pos.distance_to(want) / CAM_ORBIT_ACCEL))
 			_cam_vt_prev = vt
 			var st := _spring(_cam_pos, _cam_vel, want, tau, delta)
 			_cam_pos = st[0]
