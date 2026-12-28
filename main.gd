@@ -63,6 +63,7 @@ func _ready() -> void:
 	_player.position = Vector3(10.5, 2.0, 0.0)
 	add_child(_player)
 	_player.set("asteroid", _asteroid)
+	_player.call("initialize_spawn_view")
 
 	# 宇虫: the glowing-mote cloud lives around the player (see _process).
 	_uchumushi = UchumushiScript.new()

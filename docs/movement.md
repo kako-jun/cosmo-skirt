@@ -4,7 +4,7 @@ Implemented in `player.gd` / `asteroid.gd` / `uchumushi.gd`. The list of inputs 
 
 ## Transparent ground (facet)
 
-On entering a rock's gravity field a transparent ground plane (the facet) is generated at the avatar's feet, aligned to its facing. Look is yaw/pitch inside the facet frame (the horizon is the facet plane, always level), movement input is read in that frame, and the camera lives in that frame. Walking therefore gives the camera **no automatic rotation at all**. The facet's up re-bases toward the true surface normal only past 0.45 rad of divergence, easing at 1.8 rad/s while preserving the view direction (only the horizon re-levels). The physics capsule and the body visuals stand on the true surface up, not on the facet (a facet lagging the normal by up to 26 deg dipped the boot edges into the rock). Radial gravity remains only as the holding force (jump, capture from drift); fall speed is capped at 14 m/s. Drift in open space keeps the free-look basis.
+Entering gravity starts a local ground frame (facet) at the current horizon. The frame then follows radial up continuously, carrying the player's heading and pitch around the sphere. Walking forward keeps a level look tangent to the surface, even when a long walk crosses a world pole. Manual yaw and pitch remain local to this frame. The physics capsule and visible body use the exact radial up. See [planet following](camera.md#design) for the camera response. Fall speed is capped at 14 m/s. Leaving gravity retains the last view for free drift.
 
 ## Controls
 

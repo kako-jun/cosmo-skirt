@@ -262,10 +262,7 @@ func _check_controls() -> void:
 	await _wait_phys(1.0)
 	_player.set("_pitch", 0.0)
 
-	# Facet deadband: walk forward 0.5 s. The surface normal rotates
-	# ~0.3 rad in that span — inside the 0.45 rebase threshold, so the
-	# facet up (and with it the camera) must not move AT ALL, while the
-	# player still covers ground and stays glued to the surface.
+	# A short walk already rotates the facet toward the surface (#86).
 	var facet0: Vector3 = _player.get("_facet_up")
 	_player.call("set_input_override", Vector3(0, 0, -1), true)
 	var walk_start := _player.global_position
@@ -297,10 +294,7 @@ func _check_controls() -> void:
 	_player.velocity = Vector3.ZERO
 	await _wait_phys(0.3)
 
-	# Facet rebase, proven: walk ~9 m (~75 deg of surface normal)
-	# from a fresh spot far from the window. The facet MUST move
-	# with the normal this time (it is not a no-op), and after the
-	# walk stops it must settle inside the settle angle.
+	# A long walk should preserve local look while the horizon turns.
 	_player.velocity = Vector3.ZERO
 	var ldir := Vector3(-0.85, 0.35, -0.39).normalized()
 	var lsh := float(_asteroid.call("surface_height", ldir))
@@ -315,7 +309,7 @@ func _check_controls() -> void:
 	_player.set("_yaw", atan2(-ll.x, -ll.z))
 	await _wait_phys(1.0)  # Any landing rebase finishes.
 	var facet_start: Vector3 = _player.get("_facet_up")
-	var view_fwd_start := -(_player.get("_view_basis") as Basis).z.normalized()
+	var local_start := (_player.get("_facet_basis") as Basis).inverse() * (_player.get("_view_basis") as Basis)
 	_player.call("set_input_override", Vector3(0, 0, -1), true)
 	await _wait_phys(2.2)
 	_player.call("set_input_override", Vector3.ZERO, false)
@@ -326,12 +320,12 @@ func _check_controls() -> void:
 	var lgap := _player.global_position.distance_to(_asteroid.global_position) \
 		- float(_asteroid.call("surface_height",
 			(_player.global_position - _asteroid.global_position).normalized()))
-	var view_fwd_end := -(_player.get("_view_basis") as Basis).z.normalized()
+	var local_end := (_player.get("_facet_basis") as Basis).inverse() * (_player.get("_view_basis") as Basis)
 	print("FUNC facet rebase: facet_moved=", snappedf(facet_start.angle_to(facet_end), 0.01),
 		" rad, settle_angle_after_stop=", snappedf(settle_ang, 0.001),
 		" surface_gap=", snappedf(lgap, 0.01),
-		" view_dir_drift_across_rebase=", snappedf(view_fwd_start.angle_to(view_fwd_end), 0.001),
-		" rad (look direction must survive rebases)")
+		" local_view_drift=", snappedf(local_start.z.angle_to(local_end.z), 0.001),
+		" rad (local look direction must survive walking)")
 
 	# Dash in open drift: burst displacement + cooldown gate.
 	_player.global_position = Vector3(30, 6, 0)
