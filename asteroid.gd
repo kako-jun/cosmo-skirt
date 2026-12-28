@@ -49,6 +49,7 @@ var _potato_patch: Node3D = null
 
 var _window_dir := Vector3(5.5, 0.7, 0.0).normalized()
 var _debris_field: Node3D = null
+var _debris_offsets := PackedVector3Array()
 
 # Vegetation spots (shared by _build_greenery and pebble placement, so the
 # scattered rocks never bury the plants).
@@ -562,6 +563,7 @@ func _build_debris(rock_mat: Material) -> void:
 	rng.seed = 2024
 	var count := 9
 	mm.instance_count = count
+	_debris_offsets.resize(count)
 	for i in count:
 		var dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 		if dir.length() < 0.2:
@@ -569,7 +571,8 @@ func _build_debris(rock_mat: Material) -> void:
 		dir = dir.normalized()
 		var sc := rng.randf_range(0.35, 1.05)
 		var basis := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3.ONE * sc)
-		mm.set_instance_transform(i, Transform3D(basis, dir * rng.randf_range(11.5, 21.0)))
+		_debris_offsets[i] = dir * rng.randf_range(11.5, 21.0)
+		mm.set_instance_transform(i, Transform3D(basis, _debris_offsets[i]))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = rock_mat
