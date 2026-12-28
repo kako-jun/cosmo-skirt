@@ -32,6 +32,19 @@ const MAX_STAT := 100.0
 const BASE_R := 6.04  # Visual shell base radius (CSG body stays at 6.0).
 const WINDOW_HOLE_ANG := 0.14  # Angular radius of the shell's window hole.
 
+const SHELL_SEGS := 96
+const SHELL_RINGS := 72
+const LOD_OUT := [300.0, 100.0]
+const LOD_IN := [340.0, 120.0]
+const PEBBLE_HIDE := 140.0
+const PEBBLE_FULL := 260.0
+var _shell_visual: MeshInstance3D
+var _shell_meshes: Array[ArrayMesh] = []
+var _shell_lod := 0
+var _pebbles: MultiMeshInstance3D
+var _pebble_mat: ShaderMaterial
+var _pebble_scale := 1.0
+
 var surface_radius := 6.0
 var gravity_outer := 13.0
 
@@ -361,8 +374,8 @@ func _build_rock() -> void:
 
 func _build_shell(mat: Material) -> void:
 	# Low-poly on purpose (Phase 1.6 policy): detail lives in the texture.
-	var segs := 96
-	var rings := 72
+	var segs := SHELL_SEGS
+	var rings := SHELL_RINGS
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -396,10 +409,14 @@ func _build_shell(mat: Material) -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	add_child(mi)
+	_shell_meshes.append(mesh)
+	for step in [2, 4]:
+		_shell_meshes.append(_coarse_shell(verts, normals, uvs, step))
+	_shell_visual = MeshInstance3D.new()
+	_shell_visual.name = "ShellVisual"
+	_shell_visual.mesh = mesh
+	_shell_visual.material_override = mat
+	add_child(_shell_visual)
 	# The walkable ground is a SMOOTHED shell (see _collision_radius):
 	# same grid, same window hole, gentler relief, so the capsule
 	# traverses the terrain instead of wedging into its grooves.
@@ -434,6 +451,112 @@ func _build_shell(mat: Material) -> void:
 	sbody.name = "ShellCollision"
 	sbody.add_child(cshape)
 	add_child(sbody)
+
+
+# The +X window straddles the longitude seam. Keep this small patch at
+# full resolution at every level, including the original cutout test.
+func _window_patch(r: int, s: int) -> bool:
+	var col := posmod(s, SHELL_SEGS)
+	return r >= 28 and r < 40 and (col < 4 or col >= SHELL_SEGS - 4)
+
+
+func _coarse_shell(verts: PackedVector3Array, normals: PackedVector3Array,
+		uvs: PackedVector2Array, step: int) -> ArrayMesh:
+	var stride := SHELL_SEGS + 1
+	var indices := PackedInt32Array()
+	for r in range(0, SHELL_RINGS, step):
+		for s in range(0, SHELL_SEGS, step):
+			if _window_patch(r, s):
+				for y in range(r, r + step):
+					for x in range(s, s + step):
+						var i := y * stride + x
+						var j := i + stride
+						if (verts[i] + verts[i+1] + verts[j]).angle_to(_window_dir) > WINDOW_HOLE_ANG:
+							indices.append_array([i, i+1, j])
+						if (verts[i+1] + verts[j+1] + verts[j]).angle_to(_window_dir) > WINDOW_HOLE_ANG:
+							indices.append_array([i+1, j+1, j])
+				continue
+			var a := r * stride + s
+			var b := a + step
+			var c := a + step * stride
+			var d := c + step
+			# Fan only cells touching a finer edge, sharing all its
+			# vertices so the displaced terrain never cracks at a T-junction.
+			var top := _window_patch(r-step, s)
+			var right := _window_patch(r, s+step)
+			var bottom := _window_patch(r+step, s)
+			var left := _window_patch(r, s-step)
+			if not (top or right or bottom or left):
+				indices.append_array([a, b, c, b, d, c])
+				continue
+			var mid := a + (step >> 1) * (stride + 1)
+			for edge in [[a, b, top], [b, d, right], [d, c, bottom], [c, a, left]]:
+				var n := step if edge[2] else 1
+				var start: int = edge[0]
+				var delta_i := int((edge[1] - start) / n)
+				for k in n:
+					indices.append_array([start, start + delta_i, mid])
+					start += delta_i
+
+	# Compact the sampled grid. A coarse chord dips below its endpoints;
+	# its projection on the cell-centre direction is bounded from below
+	# by cos(half latitude) * cos(half longitude) times the vertex radius.
+	var min_r := (surface_radius + 0.005) / (cos(PI * step / SHELL_SEGS) * cos(PI * step / (2.0 * SHELL_RINGS)))
+	var remap := PackedInt32Array()
+	remap.resize(verts.size())
+	remap.fill(-1)
+	var pos := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	var uv := PackedVector2Array()
+	for i in indices.size():
+		var src := indices[i]
+		if remap[src] < 0:
+			remap[src] = pos.size()
+			var p := verts[src]
+			pos.append(p.normalized() * min_r if p.length() < min_r else p)
+			nrm.append(normals[src])
+			uv.append(uvs[src])
+		indices[i] = remap[src]
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pos
+	arrays[Mesh.ARRAY_NORMAL] = nrm
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _update_detail() -> void:
+	var vp := get_viewport()
+	var cam := vp.get_camera_3d()
+	if cam == null:
+		return
+	var dist := cam.global_position.distance_to(global_position)
+	# Force full detail in gravity, including the room and window tunnel.
+	var diameter := INF
+	if dist > gravity_outer:
+		diameter = vp.get_visible_rect().size.y * cam.get_camera_projection().y.y * BASE_R
+		if cam.projection != Camera3D.PROJECTION_ORTHOGONAL:
+			diameter /= sqrt(dist * dist - BASE_R * BASE_R)
+		# On short screens the projected rock can already be small at
+		# gravity exit. Ease away from full detail instead of popping.
+		var gravity_floor := (float(LOD_IN[0]) + 1.0) * gravity_outer / dist
+		diameter = maxf(diameter, gravity_floor)
+	var level := _shell_lod
+	while level < LOD_OUT.size() and diameter < LOD_OUT[level]:
+		level += 1
+	while level > 0 and diameter > LOD_IN[level - 1]:
+		level -= 1
+	if level != _shell_lod:
+		_shell_lod = level
+		_shell_visual.mesh = _shell_meshes[level]
+	var amount := smoothstep(PEBBLE_HIDE, PEBBLE_FULL, diameter)
+	if amount != _pebble_scale:
+		_pebble_scale = amount
+		_pebbles.visible = amount > 0.0
+		_pebble_mat.set_shader_parameter("local_scale", amount)
 
 
 func _build_window_glow() -> void:
@@ -546,10 +669,12 @@ func _build_pebbles(rock_mat: Material) -> void:
 		mm.set_instance_transform(placed, Transform3D(basis, dir * (surface_height(dir) + sc * 0.15)))
 		placed += 1
 	mm.instance_count = placed
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = rock_mat
-	add_child(mmi)
+	_pebbles = MultiMeshInstance3D.new()
+	_pebbles.name = "SurfacePebbles"
+	_pebbles.multimesh = mm
+	_pebble_mat = rock_mat.duplicate() as ShaderMaterial
+	_pebbles.material_override = _pebble_mat
+	add_child(_pebbles)
 
 
 func _build_debris(rock_mat: Material) -> void:
@@ -580,6 +705,7 @@ func _build_debris(rock_mat: Material) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_detail()
 	# The debris field slowly orbits the rock — cheap spatial depth.
 	if _debris_field != null:
 		_debris_field.rotate_y(0.008 * delta)
