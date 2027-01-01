@@ -20,7 +20,7 @@ Click the game view to capture the mouse (Esc releases it). WASD moves, mouse lo
 - Deploy: every push to `main` builds and deploys to Cloudflare Pages ([docs/web-deploy.md](docs/web-deploy.md)). CI first runs the font check `uv run --with fonttools --with brotli python3 tools/build_font.py --check`, which fails if code uses a glyph the bundled Japanese font lacks.
 - Performance: one configuration for every device, no quality settings ([docs/performance.md](docs/performance.md)).
 
-## Docs
+## Documentation
 
 `docs/` holds only what is implemented today (specs, constants, measurements, how to verify). Ideas, history and open work live in GitHub Issues.
 
@@ -37,3 +37,17 @@ Click the game view to capture the mouse (Esc releases it). WASD moves, mouse lo
 | [docs/performance.md](docs/performance.md) | render settings, budget, benchmarks |
 | [docs/web-deploy.md](docs/web-deploy.md) | Web export, Cloudflare Pages, wasm gzip shim, bundled font |
 | [docs/verification.md](docs/verification.md) | headless checks, `func_check`, screenshot harnesses, agent bridge |
+
+## Contributing
+
+Bug reports and bug-fix pull requests are welcome. By sending one you agree that kako-jun may use, modify and redistribute it.
+
+## Author
+
+kako-jun — <https://llll-ll.com> / <https://github.com/kako-jun>
+
+## License
+
+Copyright (c) 2026 kako-jun. All rights reserved. See [LICENSE](LICENSE).
+
+Third-party materials (code, fonts, images, data) remain under their own licenses.
