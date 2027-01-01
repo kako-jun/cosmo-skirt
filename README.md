@@ -1,5 +1,10 @@
 # Cosmo Skirt
 
+<p>
+  <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-5234a157&format=image&theme=github" alt="Visitors" align="middle"></a>
+  <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-5234a157&format=image" alt="Welcome" align="middle"></a>
+</p>
+
 Cosmo Skirt is a browser-first social VR concept built in Godot: a seamless world at the hem of the universe (a skirt) where the default medium is outer space itself. Residents claim drifting asteroids, seed them with moss to build air, plant potatoes for food and propellant gas, and burn the gas to move their whole home rock through space. Godot only (no Unity), automatic guest entry (no accounts), Japan-led. The full concept, naming history and phased plan live in the notes repo at `.agasteer/notes/dev/cosmo-skirt.md`.
 
 Today it is a playable single-player prototype: you are a chibi mascot in a kimono spacesuit and skirt, walking and drifting around a procedural asteroid under a half-star sky.
